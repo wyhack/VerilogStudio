@@ -58,6 +58,14 @@ def library():
         f.restype = ret
     if api.vs_webview_abi() != 5:
         raise ValueError(tr("WebView2 适配模块与界面版本不一致。"))
+    # Hosts built before 2.1.1 have the same base ABI without this optional
+    # fast path. Their editor still works with the Qt-only control frame.
+    if hasattr(api, "vs_webview_controls"):
+        api.vs_webview_controls.argtypes = [h, h, n, n]
+        api.vs_webview_controls.restype = n
+    if hasattr(api, "vs_webview_scaled_bounds"):
+        api.vs_webview_scaled_bounds.argtypes = [h, n, n, n, n, n, ct.c_double]
+        api.vs_webview_scaled_bounds.restype = None
     return api
 
 
@@ -77,12 +85,16 @@ class Surface(QWidget):
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.CoarseTimer)
         self.timer.timeout.connect(self.drain)
+        self.delivery = QTimer(self)
+        self.delivery.setSingleShot(True)
+        self.delivery.timeout.connect(self.drain)
         self.handle = None
         self.api = None
         self.busy = False
         self.loading = 0
         self.notifications = 0
         self.mounted = False
+        self.bounds_pending = False
         self.reposition = QTimer(self)
         self.reposition.setSingleShot(True)
         self.reposition.timeout.connect(self.bounds)
@@ -121,11 +133,27 @@ class Surface(QWidget):
     def notify_messages(self):
         # Drain JSON on the next Qt turn, after returning to WebView2.
         self.notifications += 1
-        QTimer.singleShot(0, self.drain)
+        if self.handle and not self.delivery.isActive():
+            self.delivery.start(0)
 
     def request_bounds(self, *_):
-        if self.handle and not self.reposition.isActive():
+        if not self.handle:
+            return
+        if self.defer_bounds():
+            return
+        if not self.reposition.isActive():
             self.reposition.start(0)
+
+    def defer_bounds(self):
+        # A drag can resize a splitter, its tab group and the native editing
+        # surface in one dispatch. Send only the final physical rectangle.
+        drag = getattr(self.window(), "live_resize", None)
+        if self.handle and drag is not None and drag.controls is not None and self.isVisible():
+            self.reposition.stop()
+            self.bounds_pending = True
+            drag.schedule()
+            return True
+        return False
 
     def eventFilter(self, obj, event):
         # A splitter can move the entire group without moving this child
@@ -135,6 +163,8 @@ class Surface(QWidget):
         return False
 
     def shutdown(self):
+        self.bounds_pending = False
+        self.delivery.stop()
         self.reposition.stop()
         self.timer.stop()
         self.hide()
@@ -145,6 +175,7 @@ class Surface(QWidget):
     def drain(self):
         if not self.handle or self.busy:
             return
+        self.delivery.stop()
         self.busy = True
         try:
             for _ in range(500):
@@ -160,7 +191,7 @@ class Surface(QWidget):
                     self.loading = 0
                 self.message.emit(msg)
             else:
-                QTimer.singleShot(0, self.drain)
+                self.delivery.start(0)
             if self.handle:
                 err = self.api.vs_webview_error(self.handle)
                 if err:
@@ -186,6 +217,7 @@ class Surface(QWidget):
             self.api.vs_webview_focus(self.handle)
 
     def bounds(self, *, hidden=False):
+        self.bounds_pending = False
         if not self.handle:
             return
         self.reposition.stop()
@@ -195,7 +227,7 @@ class Surface(QWidget):
         point = self.mapTo(owner, QPoint())
         ratio = owner.devicePixelRatioF()
         x, y = point.x(), point.y()
-        self.api.vs_webview_bounds(
+        rect = (
             self.handle,
             int(not hidden and self.isVisible() and not owner.isMinimized()),
             int(x * ratio + 0.5),
@@ -203,10 +235,16 @@ class Surface(QWidget):
             int((x + self.width()) * ratio + 0.5),
             int((y + self.height()) * ratio + 0.5),
         )
+        scaled = getattr(self.api, "vs_webview_scaled_bounds", None)
+        if scaled is not None:
+            scaled(*rect, ratio)
+        else:
+            self.api.vs_webview_bounds(*rect)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.bounds()
+        if not self.defer_bounds():
+            self.bounds()
 
     def moveEvent(self, e):
         super().moveEvent(e)

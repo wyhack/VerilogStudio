@@ -140,6 +140,12 @@ class EditorTabs(QTabWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        drag = getattr(self.win, "live_resize", None)
+        if drag is not None and drag.controls is not None:
+            # The border loop may process a preview before a Qt zero timer.
+            # Lay out both the tab actions and the editor once for this size.
+            self.place_bars()
+            return
         if hasattr(self, "web") and self.web.live():
             self.web.place()
         self.request_bars()

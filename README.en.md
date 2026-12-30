@@ -4,7 +4,7 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>Keep your RTL, testbench and waveforms in one window.</strong></p>
 <p align="center">
-  <strong><a href="https://wyhack.github.io/VerilogStudio/en.html#scope">Measure the 10 ns carry pulse online</a></strong> · <a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.0">Get the v2.1.0 source</a>
+  <strong><a href="https://wyhack.github.io/VerilogStudio/en.html#scope">Measure the 10 ns carry pulse online</a></strong> · <a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.1">Get the v2.1.1 source</a>
 </p>
 <p align="center">
   <a href="README.md">简体中文</a> · English　|　<a href="assets/guide.en.md">User guide</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="LICENSE">GPL-3.0-only</a>
@@ -12,7 +12,9 @@
 
 ![Verilog Studio showing the pulse counter with two cursors measuring a 10 ns carry pulse](docs/media/workspace-en.png)
 
-**Verilog Studio 2.1.0** is a Windows x64 workbench for Verilog and SystemVerilog. Run a local self-check with Icarus or simulate a mixed-language design with Vivado XSim. Jump from a diagnostic to its source or from a failing test to the corresponding waveform. Editing, simulation and measurement work offline.
+**Verilog Studio 2.1.1** is a Windows x64 workbench for Verilog and SystemVerilog. Run a local self-check with Icarus or simulate a mixed-language design with Vivado XSim. Jump from a diagnostic to its source or from a failing test to the corresponding waveform. Editing, simulation and measurement work offline.
+
+**In this release**, resizing the window takes less work with split editors and dense waveforms open. The initial window leaves room for the title bar and taskbar. Monaco text now scales with the rest of the workbench. Switching files reuses completion data while the project index is unchanged. [See changes and verification steps](CHANGELOG.md)
 
 [Split editor](docs/media/split-en.png) · [AI request preview](docs/media/assistant-en.png) · [Example projects](examples) · [Interactive release page source](docs/en.html)
 

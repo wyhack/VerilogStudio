@@ -1,3 +1,27 @@
+# Verilog Studio 2.1.1
+
+[简体中文使用说明](README.md) · [English guide](README.en.md) · [GPL-3.0-only](LICENSE)
+
+## 简体中文
+
+- 拖动边框时合并连续的尺寸变更。双栏编辑器按最新位置更新，密集波形在停下后精确重画。拖动期间保留 A/B 游标和未保存的编辑。窗口刚获得焦点时也会继续更新预览。
+- 首次打开会为标题栏和任务栏留出空间。高缩放桌面优先保留代码区，Monaco 会补偿应用缩放与系统缩放之间的差值。宽度稳定后再切换缩略图。
+- 工程索引不变时复用模块补全信息，减少重复排序和编辑器消息。打开文档后会及时取消等待计时器。
+- 在 Windows 上按[手册](MANUAL.md)构建后，运行下方命令检查普通调整、原生拖动循环和连续快速拖动。计时从提交窗口尺寸开始，到应用绘制完预览为止，不代表显示器帧率。
+
+## English
+
+- Rapid border drags coalesce pending sizes. Both editor panes track the latest layout. Dense waveforms redraw at full precision after the drag, preserving A/B cursors and unsaved edits. Receiving focus during the first resize no longer stops the preview.
+- The initial window accounts for the title bar and taskbar. Compact desktops leave more room for code. Monaco accounts for the difference between application and system scaling. The minimap waits for a stable width before toggling.
+- Reuse module completions while the project index is unchanged, skip redundant sorts and editor messages, and cancel document timers as soon as the editor is ready.
+- After a [Windows build](MANUAL.md), run these checks for regular resizing, the native sizing loop and bursts of changes. Timings measure how long the app takes to paint a preview after a size request. They do not measure screen refresh rate.
+
+```powershell
+python tools/verify_native.py outputs/resize-211 --resize
+python tools/verify_native.py outputs/loop-211 --resize-loop
+python -m tests.verify_session outputs/session-211 --lang en --rounds 200
+```
+
 # Verilog Studio 2.1.0
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GPL-3.0-only](LICENSE)

@@ -504,16 +504,24 @@ class Editor(QPlainTextEdit):
 
     def set_symbols(self, modules, symbols):
         names = set(modules)
-        if names != self.highlighter.names:
+        changed = names != self.highlighter.names
+        if changed:
             self.highlighter.names = names
             if self.highlighter.document() is not None:
                 self.highlighter.rehighlight()
-        words = (
-            (KEYWORDS | set(SNIPPETS) | names | set(symbols))
-            if self.hdl
-            else ((VHDL_KEYS | VHDL_TYPES | set(symbols)) if self.highlighter.vhdl else XDC_KEYS)
-        )
-        self.completion_model.setStringList(sorted(words, key=str.lower))
+        local = set(symbols)
+        # A split shares its highlighter but each pane owns a different
+        # QStringListModel. Both must observe a module-only rename.
+        if (self.highlighter.names is not getattr(self, "_completion_modules", None)
+                or local != getattr(self, "_completion_symbols", None)):
+            self._completion_modules = self.highlighter.names
+            self._completion_symbols = local
+            words = (
+                (KEYWORDS | set(SNIPPETS) | names | local)
+                if self.hdl
+                else ((VHDL_KEYS | VHDL_TYPES | local) if self.highlighter.vhdl else XDC_KEYS)
+            )
+            self.completion_model.setStringList(sorted(words, key=str.lower))
         if self.web is not None:
             self.web.schedule_meta()
 

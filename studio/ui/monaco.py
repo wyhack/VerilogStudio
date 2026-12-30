@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from itertools import islice
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEventLoop, QObject, QPoint, QRect, QTimer
+from PyQt5.QtCore import QEventLoop, QObject, QPoint, QRect, Qt, QTimer
 from PyQt5.QtGui import QKeySequence, QTextCursor
 
-from ..i18n import tr
+from ..i18n import language as ui_language, tr
 from ..intellisense import at_cursor, describe_port
 from ..project import HEADERS, RTL, VHDL
 from .editor import (
@@ -72,9 +73,25 @@ def language(ed):
     return "plain"
 
 
+def _module_hints(index):
+    # Only the current project owns this bounded catalog. Never cache a Qt
+    # document, its text, or a previous project's completions globally.
+    cached = getattr(index, "module_hints", None)
+    key = (ui_language(), len(index.modules))
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    hints = []
+    for name, item in islice(index.modules.items(), 15501):
+        label = tr("{0}    ·    {1} 个端口", item.path.name, len(item.ports))
+        hover = "module " + name + " (" + ", ".join(p.name for p in item.ports[:24]) + ");"
+        hints.append((name, ("module", "", label), hover))
+    if hasattr(index, "module_hints"):
+        index.module_hints = key, hints
+    return hints
+
+
 def word_data(editor, index, issues):
     hdl = editor.hdl
-    modules = index.modules if index else {}
     detail = {}
     entries = {}
     if index:
@@ -94,15 +111,11 @@ def word_data(editor, index, issues):
                     detail[port.name] = decl
                     entries[port.name] = ("port", "", decl)
         if editor.indexable:
-            for name, item in modules.items():
+            for name, value, hover in _module_hints(index):
                 if len(entries) > 15500:
                     break
-                entries.setdefault(
-                    name, ("module", "", tr("{0}    ·    {1} 个端口", item.path.name, len(item.ports)))
-                )
-                detail.setdefault(
-                    name, "module " + name + " (" + ", ".join(p.name for p in item.ports[:24]) + ");"
-                )
+                entries.setdefault(name, value)
+                detail.setdefault(name, hover)
     types = VHDL_TYPES if editor.highlighter.vhdl else TYPES
     keys = VHDL_KEYS if editor.highlighter.vhdl else KEYWORDS
     for name in editor.completion_model.stringList():
@@ -111,6 +124,8 @@ def word_data(editor, index, issues):
         if hdl and name in SNIPPETS:
             raw = SNIPPETS[name].replace("\\", "\\\\").replace("$", "\\$").replace("|", "$0")
             entries[name] = ("snippet", raw, tr("代码片段"))
+        elif name in entries:
+            continue
         elif name in types:
             entries.setdefault(name, ("type", "", tr("数据类型")))
         elif name in keys or name in XDC_KEYS:
@@ -232,6 +247,7 @@ class Channel:
     focus: bool = False
     typing: tuple | None = None
     caret_version: int = 0
+    metadata: dict | None = None
 
 
 class WebEditor(QObject):
@@ -257,7 +273,13 @@ class WebEditor(QObject):
         self.serial = 0
         self.verified = False
         self.errors = []
-        self.wait_since = 0.0
+        # Keep one deadline for the current document. Reopening a tab must
+        # not leave a backlog of single-shot callbacks for older epochs.
+        self.load_timer = QTimer(self)
+        self.load_timer.setSingleShot(True)
+        self.load_timer.setTimerType(Qt.PreciseTimer)
+        self.load_timer.setInterval(15000)
+        self.load_timer.timeout.connect(self.check_load)
         self.refresh_timer = QTimer(self)
         self.refresh_timer.setSingleShot(True)
         self.refresh_timer.timeout.connect(self.refresh)
@@ -312,6 +334,7 @@ class WebEditor(QObject):
         self.pending_focus = False
 
     def reset_view(self):
+        self.load_timer.stop()
         c = self.channel
         self.channel = None
         if c and not sip.isdeleted(c.editor) and getattr(c.editor, "web", None) is self:
@@ -488,7 +511,6 @@ class WebEditor(QObject):
                 self.dirty = False
                 self.pending_meta = False
                 self.cursor_pending = False
-                self.wait_since = time.monotonic()
                 self.channel = Channel(
                     ed,
                     self.epoch,
@@ -509,6 +531,9 @@ class WebEditor(QObject):
                     self.page.raise_()
                     self.page.bounds()
                     self.page.mounted = True
+                metadata = word_data(ed, self.main.index, self.main.issues)
+                self.channel.metadata = metadata
+                self.load_timer.start()
                 self.send(
                     "open",
                     text=ed.toPlainText(),
@@ -518,13 +543,15 @@ class WebEditor(QObject):
                     bounds=dict(width=ed.width(), height=ed.height()),
                     focus=self.channel.focus,
                     **caret(ed),
-                    **word_data(ed, self.main.index, self.main.issues),
+                    **metadata,
                 )
-                QTimer.singleShot(15000, self.check_load)
             elif self.live():
                 if self.pending_meta:
                     self.pending_meta = False
-                    self.send("meta", **word_data(ed, self.main.index, self.main.issues))
+                    metadata = word_data(ed, self.main.index, self.main.issues)
+                    if metadata != self.channel.metadata:
+                        self.channel.metadata = metadata
+                        self.send("meta", **metadata)
                 if self.cursor_pending:
                     self.cursor_pending = False
                     self.send("selection", reveal=True, caretVersion=self.channel.caret_version, **caret(ed))
@@ -536,7 +563,7 @@ class WebEditor(QObject):
             self.updating = False
 
     def check_load(self):
-        if self.channel and self.channel.waiting and time.monotonic() - self.wait_since >= 14:
+        if self.channel and self.channel.waiting:
             self.fail(tr("编辑区打开文件超时。"))
 
     def receive(self, msg):
@@ -578,6 +605,7 @@ class WebEditor(QObject):
             if msg.get("size") != c.size:
                 self.fail(tr("收到的源码长度不一致。"))
                 return
+            self.load_timer.stop()
             c.waiting = False
             ed.web = self
             ed.setUpdatesEnabled(False)

@@ -41,7 +41,7 @@ from .modes import SearchButton, ViewModes
 from .monaco import EditorEngine
 from .panels import Results
 from .panes import PaneActions
-from .resizing import LiveResize
+from .resizing import WM_RESIZE_FRAME, WM_RESIZE_LAYOUT, WM_SIZE, LiveResize
 from .sidebar import Explorer, split
 from .suite import SuiteActions
 from .theme import (
@@ -651,7 +651,11 @@ class Studio(
                         page.notify_messages()
                 return True, 0
             if hasattr(self, "live_resize"):
+                if code == WM_SIZE and self.live_resize.queue_size(msg.wParam, msg.lParam):
+                    return True, 0
                 self.live_resize.message(code)
+                if code in (WM_RESIZE_FRAME, WM_RESIZE_LAYOUT):
+                    return True, 0
             if code == 0x0232 and hasattr(self, "results"):  # WM_EXITSIZEMOVE
                 self.results.wave.canvas.finish_resize()
                 for group in self.groups:
@@ -665,7 +669,7 @@ class Studio(
             self.live_resize.schedule()
         if hasattr(self, "quick"):
             w = self.width()
-            band = w >= 1260, w > 1070, w >= 1380
+            band = w >= 1260, w > 1070, w >= 1380, w >= 1000, w >= 920
             if band != getattr(self, "_width_band", None):
                 self._width_band = band
                 self.quick.setVisible(band[0])
@@ -674,6 +678,13 @@ class Studio(
                 self.back_button.setVisible(band[2])
                 self.forward_button.setVisible(band[2])
                 self.brand.setText("Verilog Studio" if band[1] else "Verilog")
+                self.brand.setVisible(band[4])
+                self.assistant_btn.setToolButtonStyle(
+                    Qt.ToolButtonTextBesideIcon if band[3] else Qt.ToolButtonIconOnly
+                )
+                self.check_button.setText(tr("检查") if band[3] else "")
+                self.check_button.setAccessibleName(self.check_button.toolTip())
+                self.run_button.setText(tr("运行仿真  F5") if band[4] else "F5")
         if (
             hasattr(self, "workspace")
             and hasattr(self, "ai")
@@ -683,6 +694,14 @@ class Studio(
             if self.side.isVisible():
                 self.hidden_for_ai = True
                 self.hide_side()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if QApplication.platformName() == "windows" and not getattr(self, "_tracking_screen", False):
+            self._tracking_screen = True
+            handle = self.windowHandle()
+            handle.screenChanged.connect(self.live_resize.watch_screen)
+            self.live_resize.watch_screen(handle.screen())
 
     def show_side(self, n):
         self.leave_focus()
@@ -828,7 +847,10 @@ class Studio(
     def changeEvent(self, e):
         super().changeEvent(e)
         if hasattr(self, "live_resize") and e.type() in (QEvent.ActivationChange, QEvent.WindowStateChange):
-            self.live_resize.abort()
+            if e.type() == QEvent.ActivationChange:
+                self.live_resize.activation_changed()
+            else:
+                self.live_resize.abort()
             for group in self.groups:
                 if group.web.page:
                     group.web.page.request_bounds()

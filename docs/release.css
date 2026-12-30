@@ -25,6 +25,9 @@ nav{gap:clamp(22px,3vw,60px)}
 .hero{display:grid;grid-template-columns:34fr 66fr;gap:4.4%;align-items:center;padding:clamp(55px,6.2vw,104px) 0 clamp(46px,5vw,90px)}
 .intro{padding-bottom:3%}
 .meta{gap:12px;font-size:13px;font-weight:600;letter-spacing:.7px;color:#24605a}
+.meta{flex-wrap:wrap}
+.meta a{color:inherit;text-decoration:underline;text-underline-offset:4px;text-decoration-color:#8ab6ab;letter-spacing:0}
+.meta a:hover,.meta a:focus-visible{text-decoration-color:currentColor}
 .meta i{height:8px;width:8px;border-radius:50%;background:#038777;box-shadow:0 0 0 4px #d3ece3;margin-left:4px}
 .meta span{width:27px;height:1px;background:#8ba9a1}
 h1{font-size:clamp(40px,4.55vw,76px);line-height:1.22;letter-spacing:-.055em;margin:29px 0 22px;font-weight:740}

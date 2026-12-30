@@ -291,7 +291,13 @@ class Canvas(QAbstractScrollArea, PlotRows, MarkerRows):
         sx = self.start_x
         # Keep the legend and row heights at native resolution. Only the time
         # axis is resampled. Always use the original frame, never a preview.
-        p.fillRect(self.viewport().rect(), QColor(BG))
+        if h > size.height():
+            p.fillRect(0, size.height(), w, h - size.height(), QColor(BG))
+        if w == size.width():
+            p.drawPixmap(0, 0, pix)
+            return True
+        if sx > old_x:
+            p.fillRect(old_x, 0, sx - old_x, h, QColor(BG))
         p.save()
         p.setClipRect(0, 0, min(sx, old_x), h, Qt.IntersectClip)
         p.drawPixmap(0, 0, pix)
@@ -428,37 +434,37 @@ class Canvas(QAbstractScrollArea, PlotRows, MarkerRows):
         p.drawText(sx - 60, 0, 57, 27, Qt.AlignCenter, tr("值 @ A"))
         p.save()
         p.setClipRect(sx, 0, max(1, w - sx), h, Qt.IntersectClip)
+        # The viewport cannot change during this paint. Avoid querying Qt for
+        # its geometry again for every tick, subdivision and cursor.
+        area = max(1, w - sx - 16)
+        span, left = self.span, self.left
         if step is None:
-            step = interval(82 * self.span / self.area)
+            step = interval(82 * span / area)
         first = (
-            -(-self.left // step) * step if type(self.left) is int else math.ceil(self.left / step) * step
+            -(-left // step) * step if type(left) is int else math.ceil(left / step) * step
         )
-        unit = self.trace.unit(self.span)
+        unit = self.trace.unit(span)
+        cursors = [sx + (c - left) * area / span for c in (self.a, self.b) if c is not None]
+        subdivisions = [n * step / 5 * area / span for n in range(1, 5)] if step >= 5 else ()
+        grid, major, minor = QColor("#23303f"), QColor("#53667b"), QColor("#3d5063")
+        p.setPen(QColor("#9aadc3"))
         p.setFont(font(12, mono=True))
         metrics = p.fontMetrics()
         occupied = sx
-        for tick in range(first, int(self.left + self.span) + 1, step):
-            x = round(self.px(tick))
+        for tick in range(first, int(left + span) + 1, step):
+            exact = sx + (tick - left) * area / span
+            x = round(exact)
             t = self.trace.label(tick, unit)
-            p.fillRect(x, header, 1, h - header, QColor("#23303f"))
-            p.fillRect(x, 20, 1, 7, QColor("#53667b"))
-            p.setPen(QColor("#9aadc3"))
+            if h > header:
+                p.fillRect(x, header, 1, h - header, grid)
+            p.fillRect(x, 20, 1, 7, major)
             tw = metrics.horizontalAdvance(t)
             tx = min(x + 5, w - tw - 4)
-            if tx >= occupied and not any(
-                c is not None and tx - 9 < self.px(c) < tx + tw + 9 for c in (self.a, self.b)
-            ):
+            if tx >= occupied and not any(tx - 9 < c < tx + tw + 9 for c in cursors):
                 p.drawText(tx, 1, tw + 1, 22, Qt.AlignVCenter, t)
                 occupied = tx + tw + 6
-            if step >= 5:
-                for n in range(1, 5):
-                    p.fillRect(
-                        round(self.px(tick) + n * step / 5 * self.area / self.span),
-                        23,
-                        1,
-                        4,
-                        QColor("#3d5063"),
-                    )
+            for offset in subdivisions:
+                p.fillRect(round(exact + offset), 23, 1, 4, minor)
         p.restore()
         p.fillRect(0, header - 1, w, 1, QColor(LINE))
 

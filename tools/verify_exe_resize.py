@@ -154,14 +154,20 @@ def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
         origin = dims(hwnd)
         start = pages()
         assert len(start) == 1
-        # The OS clamps the requested dimensions to the available monitor.
-        # Use its measured client area and leave room above Studio's 1010 x 640 minimum.
+        # Probe the minimum track size on the dedicated test window. It
+        # depends on the work area and can be smaller on a compact desktop.
+        minmax = (win.POINT * 5)()
+        transmit(0x24, 0, ct.addressof(minmax))
         client = win.RECT()
         assert client_rect(hwnd, ct.byref(client))
         cw, ch = size(client)
-        travel_x = min(19 * 12 * scale, cw - 1026 * scale)
-        travel_y = min(11 * 12 * scale, ch - 656 * scale)
-        if min(travel_x, travel_y) < 24 * scale:
+        ow, oh = size(origin)
+        min_w = max(round(800 * scale), minmax[3].x - (ow - cw))
+        min_h = max(round(450 * scale), minmax[3].y - (oh - ch))
+        report["min_client"] = [min_w, min_h]
+        travel_x = min(19 * 12 * scale, cw - min_w - 4 * scale)
+        travel_y = min(11 * 12 * scale, ch - min_h - 4 * scale)
+        if not startup_only and min(travel_x, travel_y) < 12 * scale:
             raise RuntimeError("Not enough display area for 12 distinct steps at this scale")
         report.update(start=size(origin), editor_initial=start[0], client=[cw, ch], travel=[travel_x, travel_y])
         print("Dedicated demo window and editor", size(origin), start, flush=True)
@@ -220,7 +226,7 @@ if __name__ == "__main__":
         "--all-edges", action="store_true", help="Also exercise the left and top borders and other corners"
     )
     parser.add_argument(
-        "--scale", type=float, choices=(1.0, 1.25, 1.5), default=1.0, help="Scale only the test window"
+        "--scale", type=float, choices=(1.0, 1.25, 1.5, 2.0), default=1.0, help="Scale only the test window"
     )
     parser.add_argument('--startup',action='store_true',help='Measure project and editor visibility without a resize sequence')
     opts = parser.parse_args()

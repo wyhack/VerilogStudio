@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <dwmapi.h>
 #include <ole2.h>
 #include <wrl.h>
 #include <WebView2.h>
@@ -12,6 +13,7 @@
 #include <cwchar>
 #include <utility>
 #pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -48,6 +50,7 @@ struct View : std::enable_shared_from_this<View> {
     std::string preview;
     bool capturing = false;
     RECT last_bounds{-1, -1, -1, -1};
+    double qt_scale = 0.0, last_zoom = 0.0;
     POINT last_origin{};
     bool positioned = false;
     int shown = -1;
@@ -75,10 +78,24 @@ struct View : std::enable_shared_from_this<View> {
 
     void resize() {
         if (!controller || closed || !IsWindow(window)) return;
+        const int show = visible && bounds.right > bounds.left && bounds.bottom > bounds.top;
+        if (show && qt_scale > 0.0) {
+            // Edge already tracks Windows monitor DPI and accessibility text
+            // settings. Compensate only for additional application scaling.
+            using DpiForWindow = UINT (WINAPI *)(HWND);
+            static const auto dpi_for_window = reinterpret_cast<DpiForWindow>(
+                GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+            const UINT dpi = dpi_for_window ? dpi_for_window(window) : 0;
+            const double zoom = dpi ? qt_scale * 96.0 / dpi : 1.0;
+            if (zoom >= 0.25 && zoom <= 5.0 && zoom != last_zoom &&
+                SUCCEEDED(controller->SetBoundsAndZoomFactor(bounds, zoom))) {
+                last_zoom = zoom;
+                last_bounds = bounds;
+            }
+        }
         if (!EqualRect(&last_bounds, &bounds) && SUCCEEDED(controller->put_Bounds(bounds))) {
             last_bounds = bounds;
         }
-        const int show = visible && bounds.right > bounds.left && bounds.bottom > bounds.top;
         if (shown != show && SUCCEEDED(controller->put_IsVisible(show))) shown = show;
         POINT origin{};
         if (show && ClientToScreen(window, &origin) &&
@@ -252,9 +269,78 @@ VS_EXPORT void vs_webview_bounds(void *ptr, int visible, int left, int top, int 
     v.resize();
 }
 
+VS_EXPORT void vs_webview_scaled_bounds(void *ptr, int visible, int left, int top,
+                                        int right, int bottom, double scale) noexcept {
+    if (!ptr) return;
+    get(ptr).qt_scale = scale;
+    vs_webview_bounds(ptr, visible, left, top, right, bottom);
+}
+
+// Reuse only this STA's already painted Qt client. Never use a screen DC,
+// CAPTUREBLT or a window supplied by a message. Exclude native editor children
+// on the destination too (a source DC's clipping region does not apply).
+VS_EXPORT int vs_webview_controls(void *ptr, unsigned *pixels, int width, int height) noexcept {
+    if (!ptr || !pixels || width <= 0 || height <= 0 ||
+        static_cast<size_t>(width) * height > 12 * 1024 * 1024) return 0;
+    auto &v = get(ptr);
+    const HWND hwnd = v.window;
+    RECT client{};
+    BOOL composed = FALSE;
+    if (!hwnd || v.closed || !v.visible || GetWindowThreadProcessId(hwnd, nullptr) != GetCurrentThreadId() ||
+        !IsWindowVisible(hwnd) || IsIconic(hwnd) || !GetClientRect(hwnd, &client) ||
+        client.right != width || client.bottom != height || GetUpdateRect(hwnd, nullptr, FALSE) ||
+        !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CLIPCHILDREN) ||
+        (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) ||
+        FAILED(DwmIsCompositionEnabled(&composed)) || !composed) return 0;
+    const HDC source = GetDC(hwnd);
+    if (!source) return 0;
+    const HDC dest = CreateCompatibleDC(source);
+    BITMAPINFO info{};
+    auto &head = info.bmiHeader;
+    head.biSize = sizeof(head);
+    head.biWidth = width;
+    head.biHeight = -height;
+    head.biPlanes = 1;
+    head.biBitCount = 32;
+    void *bits = nullptr;
+    const HBITMAP dib = dest ? CreateDIBSection(source, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    const HGDIOBJ old = dib ? SelectObject(dest, dib) : nullptr;
+    bool ok = bits && old && old != HGDI_ERROR && WindowFromDC(source) == hwnd;
+    if (ok) {
+        // Excluded pixels are deterministic, including on remote displays.
+        ok = PatBlt(dest, 0, 0, width, height, BLACKNESS) != FALSE;
+        // GetWindow enumerates only direct children of the workbench.
+        for (HWND child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            if (!IsWindowVisible(child)) continue;
+            RECT box{};
+            if (!GetWindowRect(child, &box)) { ok = false; break; }
+            SetLastError(0);
+            if (!MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&box), 2) && GetLastError()) {
+                ok = false;
+                break;
+            }
+            if (ExcludeClipRect(dest, box.left, box.top, box.right, box.bottom) == ERROR) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok && BitBlt(dest, 0, 0, width, height, source, 0, 0, SRCCOPY) && GdiFlush()) {
+            const auto *src = static_cast<const unsigned*>(bits);
+            const auto count = static_cast<size_t>(width) * height;
+            for (size_t i = 0; i < count; ++i) pixels[i] = src[i] | 0xff000000u;
+        } else ok = false;
+    }
+    if (old && old != HGDI_ERROR) SelectObject(dest, old);
+    if (dib) DeleteObject(dib);
+    if (dest) DeleteDC(dest);
+    ReleaseDC(hwnd, source);
+    return ok ? 1 : 0;
+}
+
 // Only the Qt workbench's own client area. It keeps child clipping and the
 // native WebViews stay live above the cached, opaque RGB32 control layers.
 VS_EXPORT int vs_webview_present(void *ptr, const void *pixels, int width, int height) noexcept {
+    if (!ptr) return 0;
     auto &v = get(ptr);
     if (!pixels || v.closed || !v.visible || !IsWindow(v.window) || width <= 0 || height <= 0 ||
         static_cast<size_t>(width) * height > 12 * 1024 * 1024) return 0;
@@ -266,17 +352,17 @@ VS_EXPORT int vs_webview_present(void *ptr, const void *pixels, int width, int h
     auto &head = info.bmiHeader;
     head.biSize = sizeof(head);
     head.biWidth = width;
-    head.biHeight = -height;
+    // Keep the padded row stride but submit just the occupied scan lines.
+    head.biHeight = -client.bottom;
     head.biPlanes = 1;
     head.biBitCount = 32;
     head.biCompression = BI_RGB;
     auto dc = GetDC(v.window);
     if (!dc) return 0;
-    const int lines = StretchDIBits(dc, 0, 0, client.right, client.bottom,
-                                  0, 0, client.right, client.bottom, pixels, &info,
-                                  DIB_RGB_COLORS, SRCCOPY);
+    const int lines = SetDIBitsToDevice(dc, 0, 0, client.right, client.bottom,
+                                      0, 0, 0, client.bottom, pixels, &info, DIB_RGB_COLORS);
     ReleaseDC(v.window, dc);
-    return lines > 0;
+    return lines == client.bottom;
 }
 
 VS_EXPORT int vs_webview_send(void *ptr, const wchar_t *value) noexcept {

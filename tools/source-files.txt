@@ -215,6 +215,7 @@ tests/verify_batch.py
 tests/verify_monaco.py
 tests/verify_resize.py
 tests/verify_resize_loop.py
+tests/verify_session.py
 tests/verify_surface.py
 tests/verify_workbench.py
 tests/verify_workspace_editor.py

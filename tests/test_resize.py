@@ -2,17 +2,43 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QRect, QSize
 from PyQt5.QtGui import QColor, QImage, QPainter
 
-from studio.ui.resizing import WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_SIZING
+from studio.ui.resizing import (
+    WM_CANCELMODE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE,
+    WM_RESIZE_FRAME, WM_RESIZE_LAYOUT, WM_SIZE, WM_SIZING, _control_frame, fitted_window,
+)
+from studio.ui.webview import Surface
 from studio.ui.wave import Canvas
 from studio.vcd import Signal, Trace, Track
 from tests.test_ui import GuiCase, QTest, until
 
 
 class ResizeTests(GuiCase):
+    def test_first_fit_accounts_for_title_bar_and_taskbar_on_scaled_desktops(self):
+        for area, frame, client in (
+            (QRect(0, 0, 1280, 688), QRect(4, 0, 1282, 710), QSize(1280, 688)),
+            (QRect(-960, -90, 960, 516), QRect(3, 0, 1012, 657), QSize(1010, 640)),
+            (QRect(64, 40, 1536, 826), QRect(5, 0, 1442, 852), QSize(1440, 826)),
+        ):
+            minimum, size, pos = fitted_window(area, frame, client, True)
+            outer = QRect(pos, size + frame.size() - client)
+            self.assertTrue(area.contains(outer))
+            self.assertGreaterEqual(size.width() - minimum.width(), 100)
+            self.assertGreaterEqual(size.height() - minimum.height(), 40)
+            self.assertEqual((minimum, size, pos), fitted_window(area, outer, size, True))
+
+    def test_user_can_span_two_monitors_without_automatic_recentering(self):
+        area = QRect(-1920, 0, 1920, 1032)
+        frame = QRect(-520, 20, 1402, 872)
+        client = QSize(1400, 840)
+        self.assertEqual(fitted_window(area, frame, client, False),
+                         (QSize(1010, 640), client, QPoint(-520, 20)))
+
     def wave(self):
         track = Track()
         for i in range(256):
@@ -216,3 +242,154 @@ class ResizeTests(GuiCase):
             r.message(WM_EXITSIZEMOVE)
             self.assertTrue(w.updatesEnabled())
             self.assertFalse(r.armed)
+
+    def test_focus_notification_does_not_cancel_an_in_progress_drag(self):
+        w = self.window()
+        resize = w.live_resize
+        with patch.object(type(resize), "_visible_page", lambda self: object()):
+            resize.message(WM_ENTERSIZEMOVE)
+            QCoreApplication.sendEvent(w, QEvent(QEvent.ActivationChange))
+            self.assertTrue(resize.armed)
+            resize.message(WM_SIZING)
+            controls = resize.controls
+            self.assertIsNotNone(controls)
+            QCoreApplication.sendEvent(w, QEvent(QEvent.ActivationChange))
+            self.assertIs(resize.controls, controls)
+            self.assertTrue(resize.idle.isActive())
+            resize.message(WM_CANCELMODE)
+            self.assertTrue(w.updatesEnabled())
+            self.assertFalse(resize.in_loop or resize.armed or resize.idle.isActive())
+
+    def test_one_outstanding_frame_and_discard_on_cancel_or_dpi_change(self):
+        w = self.window()
+        resize = w.live_resize
+        with (patch.object(type(resize), "_visible_page", lambda self: object()),
+              patch("studio.ui.resizing._post", return_value=True) as post):
+            for code in (WM_CANCELMODE, WM_DPICHANGED, WM_EXITSIZEMOVE):
+                post.reset_mock()
+                resize.message(WM_ENTERSIZEMOVE)
+                resize.message(WM_SIZING)
+                for _ in range(25):
+                    resize.schedule()
+                self.assertTrue(resize.pending)
+                post.assert_called_once_with(int(w.winId()), WM_RESIZE_FRAME, 0, 0)
+                resize.message(code)
+                self.assertFalse(resize.pending or resize.armed or resize.idle.isActive())
+                self.assertTrue(w.updatesEnabled())
+                resize.message(WM_RESIZE_FRAME)
+                self.assertIsNone(resize.controls)
+
+    def test_unavailable_or_blank_control_buffer_uses_qt(self):
+        w = self.window()
+        page = SimpleNamespace(handle=1, api=SimpleNamespace(vs_webview_controls=Mock(return_value=0)))
+        image = _control_frame(w, page)
+        page.api.vs_webview_controls.assert_called_once()
+        self.assertFalse(image.isNull())
+        self.assertEqual(image.devicePixelRatioF(), w.devicePixelRatioF())
+        self.assertEqual(image.size(), w.grab().size())
+        with patch("studio.ui.resizing.MAX_PIXELS", 1):
+            self.assertEqual(_control_frame(w, page).size(), image.size())
+        page.api.vs_webview_controls.assert_called_once()
+
+    def test_no_native_message_pump_still_recovers(self):
+        w = self.window()
+        resize = w.live_resize
+        with (patch.object(type(resize), "_visible_page", lambda self: object()),
+              patch("studio.ui.resizing._post", return_value=False)):
+            resize.message(WM_ENTERSIZEMOVE)
+            resize.message(WM_SIZING)
+            with patch.object(type(resize.controls), "paint", lambda self: False):
+                resize.schedule()
+                self.assertTrue(resize.repaint.isActive())
+                until(w.updatesEnabled)
+            self.assertFalse(resize.pending or resize.armed)
+
+    def test_reversal_to_same_size_keeps_one_preview_after_queued_layout(self):
+        w = self.window()
+        r = w.live_resize
+        size = (w.height() << 16) | w.width()
+        with (patch.object(type(r), "_visible_page", lambda self: object()),
+              patch("studio.ui.resizing._post", return_value=True) as post,
+              patch("studio.ui.resizing._send") as send):
+            r.message(WM_ENTERSIZEMOVE)
+            r.message(WM_SIZING)
+            r.schedule()
+            for delta in (35, 10, 0):
+                self.assertTrue(r.queue_size(0, size + delta))
+            r.message(WM_RESIZE_FRAME)
+            self.assertTrue(r.pending)
+            r.message(WM_RESIZE_LAYOUT)
+            send.assert_called_once_with(int(w.winId()), WM_SIZE, 0, size)
+            self.assertEqual([c.args[1] for c in post.call_args_list],
+                             [WM_RESIZE_FRAME, WM_RESIZE_LAYOUT, WM_RESIZE_FRAME])
+            with patch.object(type(r), "draw") as draw:
+                r.message(WM_RESIZE_FRAME)
+                draw.assert_called_once()
+            r.message(WM_EXITSIZEMOVE)
+            self.assertTrue(w.updatesEnabled())
+
+    def test_pending_layout_on_release_cancel_dpi_or_maximize(self):
+        w = self.window()
+        r = w.live_resize
+        size = (w.height() << 16) | w.width()
+        with (patch.object(type(r), "_visible_page", lambda self: object()),
+              patch("studio.ui.resizing._post", return_value=True),
+              patch("studio.ui.resizing._send") as send):
+            for code in (WM_EXITSIZEMOVE, WM_CANCELMODE, WM_DPICHANGED, WM_SIZE):
+                send.reset_mock()
+                r.message(WM_ENTERSIZEMOVE)
+                r.message(WM_SIZING)
+                self.assertTrue(r.queue_size(0, size))
+                if code == WM_SIZE:
+                    self.assertFalse(r.queue_size(2, size))
+                    send.assert_not_called()
+                else:
+                    r.message(code)
+                    send.assert_called_once_with(int(w.winId()), WM_SIZE, 0, size)
+                self.assertTrue(w.updatesEnabled())
+                self.assertIsNone(r.queued_size)
+                self.assertFalse(r.pending or r.delivering_size or r.armed)
+                self.assertEqual(r.in_loop, code == WM_DPICHANGED)
+                send.reset_mock()
+                r.message(WM_RESIZE_LAYOUT)
+                r.message(WM_EXITSIZEMOVE)
+                send.assert_not_called()
+
+    def test_scaled_bounds_snap_edges_and_support_the_previous_host(self):
+        w = self.window()
+        page = Surface(w.groups[0])
+        page.setGeometry(3, 5, 317, 113)
+        point = page.mapTo(w, QPoint())
+        x, y = point.x(), point.y()
+        plain, scaled = Mock(), Mock()
+        page.handle = 1
+        try:
+            with patch.object(type(w), "devicePixelRatioF", return_value=1.25):
+                edges = tuple(int(v * 1.25 + 0.5) for v in (x, y, x + 317, y + 113))
+                page.api = SimpleNamespace(vs_webview_bounds=plain, vs_webview_scaled_bounds=scaled)
+                page.bounds(hidden=True)
+                scaled.assert_called_once_with(1, 0, *edges, 1.25)
+                plain.assert_not_called()
+                page.api = SimpleNamespace(vs_webview_bounds=plain)
+                page.bounds(hidden=True)
+                plain.assert_called_once_with(1, 0, *edges)
+        finally:
+            page.handle = None
+
+    def test_many_native_notifications_share_one_delivery_timer(self):
+        w = self.window()
+        page = Surface(w.groups[0])
+        page.api = Mock()
+        page.handle = 1
+        page.api.vs_webview_receive.return_value = None
+        page.api.vs_webview_error.return_value = None
+        for _ in range(80):
+            page.notify_messages()
+        self.assertTrue(page.delivery.isActive())
+        until(lambda: not page.delivery.isActive())
+        page.api.vs_webview_receive.assert_called_once_with(1)
+        page.notify_messages()
+        page.shutdown()
+        self.assertFalse(page.delivery.isActive())
+        self.assertFalse(page.bounds_pending)
+        page.api.vs_webview_close.assert_called_once_with(1)

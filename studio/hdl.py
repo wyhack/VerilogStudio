@@ -404,6 +404,7 @@ class Index:
         self.modules: dict[str, Module] = {}
         self.models: dict[str, Module] = {}
         self.issues: list[Issue] = []
+        self.module_hints = None
 
     def scan(self, cancelled=lambda: False):
         selected = {self.project.path(s) for s in self.project.options.vhdl}
@@ -416,6 +417,9 @@ class Index:
         return self
 
     def rebuild(self):
+        # Invalidate display hints even if the module names did not change.
+        # A new declaration can have a different path or a renamed port.
+        self.module_hints = None
         self.modules.clear()
         self.models.clear()
         self.issues.clear()

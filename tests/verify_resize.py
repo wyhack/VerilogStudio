@@ -104,6 +104,9 @@ class Edges:
         self.get = user.GetWindowRect
         self.get.argtypes = [win.HWND, ct.POINTER(win.RECT)]
         self.get.restype = win.BOOL
+        self.client = user.GetClientRect
+        self.client.argtypes = [win.HWND, ct.POINTER(win.RECT)]
+        self.client.restype = win.BOOL
         self.resize = user.SetWindowPos
         self.resize.argtypes = [win.HWND, win.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, win.UINT]
         self.resize.restype = win.BOOL
@@ -112,6 +115,32 @@ class Edges:
         r = win.RECT()
         assert self.get(self.window, ct.byref(r))
         return r
+
+    def check_layout(self, window, app):
+        # A posted layout can schedule another native event. Two turns of
+        # processEvents() need not deliver both, especially during startup.
+        # Include the complete wait in each sample and check the *actual*
+        # Win32 client, even during reversal or above 100 percent scaling.
+        start = time.perf_counter()
+        state = window.live_resize
+        rect = win.RECT()
+        passes = 0
+        while True:
+            app.processEvents()
+            QApplication.sendPostedEvents(None, QEvent.UpdateRequest)
+            app.processEvents()
+            assert self.client(self.window, ct.byref(rect))
+            scale = window.devicePixelRatioF()
+            difference = max(abs(window.width() * scale - rect.right),
+                             abs(window.height() * scale - rect.bottom))
+            if difference <= max(1.0, scale) and getattr(state, "queued_size", None) is None and not state.pending:
+                return passes
+            if time.perf_counter() - start > 0.6:
+                raise AssertionError(("Client layout did not settle", rect.right, rect.bottom,
+                                      window.width(), window.height(), scale, state.armed,
+                                      state.pending, getattr(state, "queued_size", None)))
+            passes += 1
+            QTest.qWait(1)
 
     def compare_rects(self, window, views):
         # Only this test process's direct child windows. No desktop capture,
@@ -209,7 +238,7 @@ def run(out, build=None):
         elif edge==6:
             width=0
         wall, host, native, moves = [], [], [], set()
-        active = 0
+        active = delayed = 0
         counts0 = _times()
         counters.clear()
         if edge:
@@ -220,9 +249,7 @@ def run(out, build=None):
             thread = time.thread_time()
             driver.step(original,dx,dy,edge)
             native.append((time.perf_counter()-start)*1000)
-            app.processEvents()
-            QApplication.sendPostedEvents(None, QEvent.UpdateRequest)
-            app.processEvents()
+            delayed += int(driver.check_layout(w, app) != 0)
             moves.add((w.width(),w.height()))
             host.append((time.thread_time()-thread)*1000)
             wall.append((time.perf_counter()-start)*1000)
@@ -238,7 +265,7 @@ def run(out, build=None):
         QTest.qWait(320)
         views=[]
         for view, expected, caret in zip(visible, texts, old_cursor):
-            wait(lambda: view.live() and not view.dirty, 15)
+            wait(lambda page=view: page.live() and not page.dirty, 15)
             s = snapshot(view)
             assert s["text"]==expected==view.current().toPlainText(), name
             assert (s["position"],s["anchor"])==caret, (name,caret,s["position"],s["anchor"])
@@ -248,6 +275,7 @@ def run(out, build=None):
         data = dict(steps=len(wall), distinct=len(moves), ms=stats(wall), native=stats(native),
                     thread_cpu=stats(host), end_ms=round(end_ms,3), calls=raw_counters, views=views)
         data["preview_steps"] = active
+        data["extra_dispatch_steps"] = delayed
         data["first_ms"] = round(wall[0],3)
         data["system_cpu"] = round(100 * (1 - (counts1[0]-counts0[0])/max(1,counts1[1]-counts0[1])),1)
         if hasattr(w,"live_resize"):
@@ -290,9 +318,7 @@ def run(out, build=None):
         ):
             driver.send(driver.window, 0x0231, 0, 0)
             driver.step(original, round(dx * ratio), round(dy * ratio), edge)
-            app.processEvents()
-            QApplication.sendPostedEvents(None, QEvent.UpdateRequest)
-            app.processEvents()
+            driver.check_layout(w, app)
             layer = state.controls
             assert layer is not None and layer.image is not None, title
             results[title + "_during"] = driver.compare_rects(w, (a,b))

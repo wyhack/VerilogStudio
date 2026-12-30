@@ -81,7 +81,9 @@ function offer(text){
     proposal={getId:()=> 'vs.proposal',getDomNode:()=>node,getPosition:()=>({position:pos,preference:[pref.BELOW,pref.ABOVE]})}
     editor.addContentWidget(proposal)
 }
+let mapTimer=0
 function configure(config){
+    clearTimeout(mapTimer)
     session.config={...session.config,...config}
     const c=session.config
     session.mapVisible=!!c.map&&root.clientWidth>760
@@ -104,7 +106,7 @@ function init(styles){
     registerLanguages(m,styles,()=>session||{},lookup)
     editor=m.editor.create(root,{
         model:null,theme:'verilog-studio',language:'verilog',fontFamily:'"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace',
-        fontSize:16,fontLigatures:false,fontWeight:'400',lineNumbersMinChars:3,automaticLayout:true,
+        fontSize:16,fontLigatures:false,fontWeight:'400',lineNumbersMinChars:3,automaticLayout:false,
         minimap:{enabled:false},padding:{top:5,bottom:6},scrollBeyondLastLine:false,wordWrap:'off',
         unusualLineTerminators:'off',accessibilitySupport:'auto',renderWhitespace:'selection',renderControlCharacters:true,
         contextmenu:true,links:false,dragAndDrop:true,mouseWheelZoom:false,disableMonospaceOptimizations:true,
@@ -147,9 +149,22 @@ function init(styles){
         command('F12')
     })
     new ResizeObserver(()=>{
-        // Monaco's automaticLayout already handles the viewport. Only a
-        // minimap breakpoint should trigger an additional options update.
-        if(session && session.mapVisible!==(!!session.config.map&&root.clientWidth>760))configure({})
+        // Use the same integer CSS viewport as the document-open path.
+        // At fractional zoom the observer's contentRect can differ from
+        // clientWidth by half a pixel. One observer handles both layout and
+        // the minimap, without a second pass using a different rounding rule.
+        const width=root.clientWidth, height=root.clientHeight
+        const current=editor.getLayoutInfo()
+        if(width>0 && height>0 && (current.width!==width || current.height!==height)){
+            editor.layout({width,height})
+        }
+        // Only delay the optional minimap when crossing its width threshold.
+        clearTimeout(mapTimer)
+        if(!session || session.mapVisible===(!!session.config.map&&width>760))return
+        mapTimer=setTimeout(()=>{
+            if(session && root.clientWidth>0 &&
+                session.mapVisible!==(!!session.config.map&&root.clientWidth>760))configure({})
+        },120)
     }).observe(root)
     let chordStarted=-Infinity
     editor.addCommand(m.KeyMod.chord(m.KeyMod.CtrlCmd|m.KeyCode.KeyK,m.KeyMod.CtrlCmd|m.KeyCode.KeyO),
@@ -290,6 +305,7 @@ bridge.addEventListener('message',event=>{
                 break
             case 'inspect':send('snapshot',{uiLanguage:document.documentElement.lang,
                 monacoLanguage:globalThis._VSCODE_NLS_LANGUAGE||'en',
+                minimap:editor.getLayoutInfo().minimap.minimapWidth>0,
                 text:model.getValue(),...selection(),language:model.getLanguageId(),
                 choices:[...root.querySelectorAll('.suggest-widget .monaco-list-row')].slice(0,20).map(x=>x.innerText.slice(0,170)),
                 markers:m.editor.getModelMarkers({resource:model.uri}).length,focus:editor.hasTextFocus(),

@@ -4,7 +4,7 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>把 RTL、测试平台和波形放在同一个窗口。</strong></p>
 <p align="center">
-  <strong><a href="https://wyhack.github.io/VerilogStudio/#scope">在线测量 10 ns 进位脉冲</a></strong>　·　<a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.0">获取 v2.1.0 源码</a>
+  <strong><a href="https://wyhack.github.io/VerilogStudio/#scope">在线测量 10 ns 进位脉冲</a></strong>　·　<a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.1">获取 v2.1.1 源码</a>
 </p>
 <p align="center">
   简体中文 · <a href="README.en.md">English</a>　|　<a href="assets/guide.md">快速上手</a> · <a href="MANUAL.md">使用手册</a> · <a href="CHANGELOG.md">版本说明</a> · <a href="LICENSE">GPL-3.0-only</a>
@@ -12,7 +12,9 @@
 
 ![Verilog Studio 中文界面，计数器仿真通过，A 和 B 游标标出 10 ns 进位脉冲](docs/media/workspace-zh.png)
 
-**Verilog Studio 2.1.0** 面向 Windows x64，支持 Verilog 和 SystemVerilog 工程。用 Icarus 运行本地自检，用 Vivado XSim 验证混合语言设计。可以从问题列表跳到源文件，也能从第一处失败定位到波形。日常编辑、仿真和测量均可离线进行。
+**Verilog Studio 2.1.1** 面向 Windows x64，支持 Verilog 和 SystemVerilog 工程。用 Icarus 运行本地自检，用 Vivado XSim 验证混合语言设计。可以从问题列表跳到源文件，也能从第一处失败定位到波形。日常编辑、仿真和测量均可离线进行。
+
+**本次更新**重点改善了拖动窗口边框时的响应，尤其是双栏编辑和密集波形同时打开的场景。首次打开时，窗口会为标题栏和任务栏留出空间。调整界面缩放时，Monaco 字号与工作台保持协调。工程索引没有变化时，切换文件可以复用补全列表。[查看改动和复测方法](CHANGELOG.md)
 
 [双栏编辑截图](docs/media/split-zh.png) · [AI 上下文预览](docs/media/assistant-zh.png) · [示例工程](examples) · [交互式发布页源码](docs/index.html)
 

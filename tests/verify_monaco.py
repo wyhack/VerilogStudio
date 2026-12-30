@@ -88,8 +88,8 @@ def main(out=None, *, build=None):
         checks.append(key)
 
     def check_viewport(name, view):
-        # Use CSS pixels on both sides. A manually scaled Qt surface can have
-        # different logical dimensions from the viewport of its native child.
+        # The native child is positioned in device pixels. Its CSS viewport
+        # must follow the workbench's logical size even with extra Qt scaling.
         wait(view.live)
         QTest.qWait(135)
         seen = snapshot(view)
@@ -97,7 +97,9 @@ def main(out=None, *, build=None):
         record = {"layout": layout, "viewport": viewport, "qt": [view.page.width(), view.page.height()]}
         measures.setdefault("layout", {})[name] = record
         print(name, record, flush=True)
-        check(name, min(viewport) > 40 and all(abs(a - b) <= 1 for a, b in zip(layout, viewport)))
+        check(name, min(viewport) > 40 and layout == viewport)
+        if hasattr(view.page.api, "vs_webview_scaled_bounds"):
+            check(name + "_logical_size", all(abs(a - b) <= 1 for a, b in zip(record["qt"], viewport)))
 
     try:
         wait(lambda: w.project and w.current(), 20)
@@ -123,6 +125,8 @@ def main(out=None, *, build=None):
         )
         check("correct_size", snapshot(left)["layout"][0] > 400)
         check_viewport("initial_layout", left)
+        check("open_deadline_cleared", not left.load_timer.isActive())
+        check("workspace_fits", w.screen().availableGeometry().contains(w.frameGeometry()))
         previous_size = w.size()
         w.resize(1180, 762)
         QTest.qWait(450)
@@ -130,6 +134,18 @@ def main(out=None, *, build=None):
         w.resize(previous_size)
         QTest.qWait(450)
         check_viewport("restored_layout", left)
+        # Repeated threshold crossings should only settle on the last size.
+        for width in (1060, 1130, 1050, 1140, 1040):
+            w.resize(width, 690)
+            QTest.qWait(35)
+        QTest.qWait(350)
+        narrow = snapshot(left)
+        check("minimap_narrow", narrow["minimap"] == (narrow["viewport"][0] > 760))
+        w.resize(previous_size)
+        QTest.qWait(350)
+        wide = snapshot(left)
+        check("minimap_restored", wide["minimap"] == (wide["viewport"][0] > 760))
+        check("resize_keeps_text", narrow["text"] == wide["text"] == original)
         e.goto(2, 1)
         QTest.qWait(150)
         text = "// 新编辑区 🌊\n"

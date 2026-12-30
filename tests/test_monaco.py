@@ -13,6 +13,61 @@ class Edits(GuiCase):
     def editor(self, s=""):
         return self.view(Editor(Document.load(self.write("edit.sv", s)), web_mode=True))
 
+    def test_only_current_open_acknowledgement_cancels_timeout(self):
+        win = self.window()
+        web = win.editors.web
+        editor = win.current()
+        timer = web.load_timer
+        for seq in range(1, 51):
+            web.channel = Channel(editor, seq, size=editor.document().characterCount() - 1)
+            timer.start()
+            ack = dict(kind="opened", id=editor.view_id, epoch=seq - 1, size=web.channel.size)
+            web.on_message(ack)
+            self.assertTrue(web.channel.waiting and timer.isActive())
+            web.on_message(dict(ack, epoch=seq))
+            self.assertFalse(web.channel.waiting or timer.isActive())
+            self.assertIs(timer, web.load_timer)
+        timer.start()
+        web.reset_view()
+        self.assertFalse(timer.isActive())
+        self.assertTrue(editor.updatesEnabled())
+
+    def test_split_symbol_lists_refresh_independently(self):
+        e = self.editor()
+        other = self.view(Editor(e.source, shared=e))
+        for ed in (e, other):
+            ed.set_symbols(["before"], ["data"])
+        for ed in (other, e):
+            ed.set_symbols(["after"], ["data"])
+            values = ed.completion_model.stringList()
+            self.assertNotIn("before", values)
+            self.assertIn("after", values)
+            self.assertIn("data", values)
+
+    def test_module_hints_follow_port_renames_and_project_switch(self):
+        from studio.hdl import FileInfo, Index, Module, Port
+        from studio.project import Project
+
+        e = self.editor()
+        for tag in ("alpha", "beta"):
+            project = Project(self.root / tag)
+            path = project.root / "sample.v"
+            project.files.append(path)
+            index = Index(project)
+            for name in (tag, tag + "_out"):
+                port = Port(name, "output", "", False, 1)
+                index.files[path] = FileInfo([Module("sample", path, 1, 4, ports=[port])])
+                index.rebuild()
+                self.assertIsNone(index.module_hints)
+                first = word_data(e, index, [])
+                self.assertEqual(first["hover"]["sample"], f"module sample ({name});")
+                catalog = index.module_hints
+                second = word_data(e, index, [Issue("错误", e.path, 1, "changed")])
+                self.assertIs(index.module_hints, catalog)
+                self.assertEqual(first["hover"], second["hover"])
+                self.assertEqual(len(second["markers"]), 1)
+                self.assertFalse(first["markers"])
+
     def test_utf16_surrogate_and_crlf(self):
         e = self.editor("中文 🌊\nalpha")
         apply_edits(e, [[[6, 5, "beta\r\nz"]]], 12)

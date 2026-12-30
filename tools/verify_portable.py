@@ -104,12 +104,15 @@ def environment(out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path, help="New directory for the validation")
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist", help="Release or staged release directory")
     parser.add_argument("--directory", action="store_true", help="Check the fast-start archive and bundled runtime")
     parser.add_argument("--local-only", action="store_true", help="Only local editor, project and simulator checks")
     args = parser.parse_args()
     if os.name != "nt" or not __debug__:
         raise RuntimeError("Run with Windows and unoptimized Python.")
-    dist = ROOT / "dist"
+    dist = args.dist.resolve(strict=True)
+    if dist == ROOT or not dist.is_relative_to(ROOT):
+        raise ValueError("Choose a release directory below the project root")
     sums = dict(
         line.split("  ", 1)[::-1] for line in (dist / "SHA256SUMS.txt").read_text("utf-8").splitlines()
     )

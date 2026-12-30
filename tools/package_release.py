@@ -68,6 +68,10 @@ def resize_proof(folder, loop, standalone, build, sha):
     assert all(0 < s["preview_steps"] <= s["steps"] for n,s in scenarios.items() if n != "programmatic")
     assert [s["name"] for s in modal["runs"]] == ["single", "split", "dense"]
     assert all(s["frames"] == s["accepted"] > 0 for s in modal["runs"])
+    assert modal["activation"] == ["before_size", "pending_frame"]
+    assert len(modal["bursts"]) == 1
+    burst = modal["bursts"][0]
+    assert burst["changes"] == 73 and burst["targets"] == 12 and burst["release"]
     assert frozen["restored"] and frozen["inputs_unchanged"]
     assert {item["edge"] for item in frozen["changes"]} in ({2, 4, 6, 8}, set(range(1, 9)))
     assert all(x["editor_sizes"] > 1 and x["window_sizes"] > 1 for x in frozen["changes"])
@@ -76,6 +80,9 @@ def resize_proof(folder, loop, standalone, build, sha):
         "native_steps": sum(s["steps"] for s in scenarios.values()),
         "recovery_checks": sorted(resize["recovery"]),
         "nested_window_updates": sum(x["frames"] for x in modal["runs"]),
+        "burst_steps": burst["changes"],
+        "burst_targets": burst["targets"],
+        "activation_checks": modal["activation"],
         "exe_steps": sum(x["steps"] for x in frozen["changes"]),
         "exe_restored": frozen["restored"],
         "sample_inputs_unchanged": frozen["inputs_unchanged"],
@@ -91,12 +98,15 @@ def main():
     parser.add_argument("unittest", type=Path, help="Successful verbose unittest log")
     parser.add_argument("compiled", type=Path, help="Successful native module test log")
     parser.add_argument("editor", type=Path, help="Native editor exercise report")
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist", help="Directory containing the tested builds")
     parser.add_argument("--directory", action="store_true", help="Also pack the matching audited directory build")
     parser.add_argument("--resize", type=Path, help="Optional native resize.json, paired with both other resize checks")
     parser.add_argument("--resize-loop", type=Path, help="Nested resize loop modal.json")
     parser.add_argument("--exe-resize", type=Path, help="Frozen EXE exe_resize.json")
     args = parser.parse_args()
-    dist = ROOT / "dist"
+    dist = args.dist.resolve(strict=True)
+    if dist == ROOT or not dist.is_relative_to(ROOT):
+        raise ValueError("Choose a release directory below the project root")
     exe = dist / "VerilogStudio.exe"
     gui = json.loads((args.gui / "verify.json").read_text(encoding="utf-8-sig"))
     cli = json.loads((args.cli / "batch-results.json").read_text(encoding="utf-8-sig"))
@@ -178,7 +188,10 @@ def main():
         extras = ["first-failure", "diagnostic", "regression", "audit", "xsim-settings", "workspace", "handshake-ok"]
         readme = re.sub(r"!\[[^\]]*\]\(docs/screenshots/(?:ai-[a-z-]+|assistant|quick-completion)\.png\)", "", readme)
     shots = re.findall(r"!\[[^\]]*\]\(docs/screenshots/([a-z0-9-]+)\.png\)", readme)
-    folder = ROOT / "docs/screenshots"
+    # Keep existing release screenshots intact while validating a candidate.
+    folder = (ROOT if dist == ROOT / "dist" else dist) / "docs/screenshots"
+    if folder.resolve() != folder:
+        raise ValueError("Unexpected screenshot directory")
     folder.mkdir(parents=True, exist_ok=True)
     for name in dict.fromkeys(shots + extras):
         source = args.editor.parent if name == "parameters" else args.gui
@@ -238,9 +251,10 @@ def main():
         *("docs/notices/WebView2/" + n for n in ("LICENSE.txt", "NOTICE.txt")),
         *("examples/" + s for s in DEMO_INPUTS),
         *("docs/notices/" + n + ".txt" for n in NOTICES),
-        *("docs/screenshots/" + n + ".png" for n in dict.fromkeys(shots + extras)),
     ]
     common = {n: read_file(n) for n in names}
+    for name in dict.fromkeys(shots + extras):
+        common["docs/screenshots/" + name + ".png"] = read_file((folder / (name + ".png")).relative_to(ROOT))
     common["verification.json"] = evidence
     portable = dict(common)
     portable["VerilogStudio.exe"] = exe.read_bytes()
