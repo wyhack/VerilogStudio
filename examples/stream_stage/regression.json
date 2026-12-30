@@ -1,0 +1,42 @@
+{
+  "format": "VerilogStudio.suite.1",
+  "name": "流接口反压回归",
+  "fail_fast": false,
+  "cases": [
+    {
+      "name": "定向握手",
+      "top": "tb_stream_stage"
+    },
+    {
+      "name": "随机反压",
+      "top": "tb_stream_random",
+      "seeds": [
+        7,
+        23,
+        101
+      ]
+    },
+    {
+      "name": "长时间传输",
+      "top": "tb_stream_random",
+      "seeds": [
+        2026
+      ],
+      "defines": [
+        "LONG_RUN"
+      ],
+      "wave": false
+    },
+    {
+      "name": "故障注入演练",
+      "top": "tb_stream_random",
+      "seeds": [
+        7
+      ],
+      "plusargs": [
+        "+FLIP_DATA"
+      ],
+      "enabled": false
+    }
+  ]
+}

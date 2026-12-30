@@ -1,0 +1,7 @@
+{
+    "top": "tb_clock_bridge",
+    "design": "clock_bridge",
+    "backend": "Icarus",
+    "timeout": 60,
+    "wave": true
+}

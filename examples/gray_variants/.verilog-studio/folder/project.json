@@ -1,0 +1,10 @@
+{
+    "top": "tb_gray_encoder",
+    "design": "gray_encoder",
+    "backend": "Icarus",
+    "timeout": 60,
+    "wave": true,
+    "excluded": [
+        "sim/gray_model.v"
+    ]
+}

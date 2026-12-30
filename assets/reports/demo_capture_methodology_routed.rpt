@@ -1,0 +1,9 @@
+演示数据 / Synthetic illustration only. Not measured on a real device.
+| Tool Version : Demo
+| Design       : demo_capture
+| Device       : Example part
+| Speed File   : -2
+| Design State : Fully Routed
+| Command      : report_methodology
+| Rule      | Severity        | Description                           | Violations |
+| TIMING-18 | Warning         | Input or output delay needs review    | 2          |

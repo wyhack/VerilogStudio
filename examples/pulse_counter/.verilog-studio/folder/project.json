@@ -1,0 +1,7 @@
+{
+  "top": "tb_pulse_counter",
+  "design": "pulse_counter",
+  "backend": "Icarus",
+  "timeout": 60,
+  "wave": true
+}

@@ -1,0 +1,12 @@
+演示数据 / Synthetic illustration only. Not measured on a real device.
+| Tool Version : Demo
+| Design       : demo_capture
+| Device       : Example part
+| Speed File   : -2
+| Design State : Fully Placed
+| Command      : report_utilization
+| Site Type        | Used | Fixed | Available | Util% |
+| Slice LUTs       | 1290 | 0     | 8320      | 15.50 |
+| Slice Registers  | 1120 | 0     | 16640     | 6.73  |
+| Block RAM Tile   | 4.5  | 0     | 30        | 15.00 |
+| DSPs             | 12   | 0     | 50        | 24.00 |

@@ -1,0 +1,7 @@
+{
+  "top": "tb_stream_stage",
+  "design": "stream_stage",
+  "backend": "Icarus",
+  "timeout": 60,
+  "wave": true
+}

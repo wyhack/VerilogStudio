@@ -1,0 +1,7 @@
+html,body,#editor { height:100%; width:100%; padding:0; margin:0; overflow:hidden; background:#10151e; color:#dce6f1; }
+html,body {font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;}
+.vs-proposal {padding:7px 12px 10px; background:#1d2438; color:#e6dbff; border:1px solid #8276bf; border-radius:5px; overflow:hidden; white-space:pre; font-family:Consolas,"Microsoft YaHei UI",monospace; font-size:14px; max-width:90vw; box-shadow:0 4px 12px #0b101b77}
+.vs-proposal b{display:block;color:#ae9cfa;font:600 12px "Microsoft YaHei UI";margin-bottom:5px}
+.monaco-editor .margin-view-overlays .vs-issue-fault {border-left:3px solid #fb8192}
+.monaco-editor .margin-view-overlays .vs-issue-note {border-left:3px solid #ebb357}
+.monaco-editor .suggest-widget .monaco-list-row {font-family:Consolas,"Microsoft YaHei UI",monospace;}

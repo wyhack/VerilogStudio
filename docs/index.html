@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在 Windows 上编辑 Verilog 与 SystemVerilog，运行 Icarus 或 XSim，用游标测量脉宽、定位第一处差异。">
+  <meta name="theme-color" content="#0c2525">
+  <meta name="color-scheme" content="light">
+  <title>Verilog Studio 2.1.0 · 编辑、仿真与波形调试</title>
+  <link rel="alternate" hreflang="en" href="en.html">
+  <link rel="alternate" hreflang="zh-CN" href="index.html">
+  <link rel="icon" href="media/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="release.css">
+  <script defer src="release.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header>
+  <div class="max nav">
+    <a class="brand" href="#top" id="top"><img src="media/logo.svg" width="33" height="33" alt="">Verilog Studio</a>
+    <nav aria-label="主要导航">
+      <a href="#scope">试读波形</a>
+      <a href="#start">开始使用</a>
+      <a href="https://github.com/wyhack/VerilogStudio/blob/main/CHANGELOG.md">更新说明</a>
+    </nav>
+    <div class="out">
+      <a class="language" href="en.html" lang="en">English</a>
+      <a class="repo" href="https://github.com/wyhack/VerilogStudio">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <div class="max hero">
+    <div class="intro">
+      <div class="meta"><i></i>v2.1.0<span></span>WINDOWS x64</div>
+      <h1>写下 RTL，<br><em>看见每一拍。</em></h1>
+      <p>从 Verilog 和 SystemVerilog 源码到自检结果，编辑、仿真和波形测量都在同一个窗口。</p>
+      <div class="actions"><a class="action" href="#start">从源码运行 <span aria-hidden="true">↓</span></a><a href="https://github.com/wyhack/VerilogStudio/blob/main/README.md">阅读文档 <span aria-hidden="true">↗</span></a></div>
+      <div class="mono note">GPL-3.0-only <b>·</b> 中英文界面</div>
+    </div>
+    <figure class="viewer">
+      <div class="views">
+        <div role="group" aria-label="切换实机截图"><button type="button" aria-pressed="true" data-image="workspace-zh.png" data-caption="运行计数器自检。两个游标分别落在进位脉冲的上升沿和下降沿。">代码与波形</button><button type="button" aria-pressed="false" data-image="split-zh.png" data-caption="左侧是计数器，右侧是测试平台。对照端口与激励时，波形仍在下方。">双栏编辑</button><button type="button" aria-pressed="false" data-image="assistant-zh.png" data-caption="提交前可以检查代码范围、指令和附件。此处使用离线预览。">AI 助手</button></div>
+        <a id="zoom" href="media/workspace-zh.png" aria-label="放大截图" title="放大截图"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></a>
+      </div>
+      <a id="preview" href="media/workspace-zh.png"><img id="shot" fetchpriority="high" width="1480" height="936" src="media/workspace-zh.png" alt="运行计数器自检。两个游标分别落在进位脉冲的上升沿和下降沿。"></a>
+      <figcaption id="caption" aria-live="polite">运行计数器自检。两个游标分别落在进位脉冲的上升沿和下降沿。</figcaption>
+    </figure>
+  </div>
+  <dialog id="large" aria-label="工作台截图"><form method="dialog"><button aria-label="关闭" autofocus>×</button></form><img src="media/workspace-zh.png" alt="" width="1480" height="936"></dialog>
+  <section id="scope" aria-labelledby="trace-title">
+    <div class="max">
+      <div class="trace-title">
+        <div>
+          <div class="kicker"><span aria-hidden="true">▂▅▂</span> PULSE_COUNTER.VCD</div>
+          <h2 id="trace-title">这次进位持续了多久？</h2>
+          <p>拖动 A、B 游标或使用方向键。数据取自示例的 Icarus 仿真，时间范围 0 到 200 ns。</p>
+        </div>
+        <div class="delta"><span>Δt</span> <output id="delta" for="a b">10</output> ns</div>
+      </div>
+      <div class="instrument">
+        <div class="controls">
+          <div class="switch" role="group" aria-label="波形片段">
+            <button type="button" data-a="115" data-b="125" aria-pressed="true">进位</button>
+            <button type="button" data-a="60" data-b="80" aria-pressed="false">暂停</button>
+            <button type="button" data-a="152" data-b="160" aria-pressed="false">复位</button>
+          </div>
+          <div class="times mono"><span>A <output id="time-a" for="a">115</output> ns</span><span>B <output id="time-b" for="b">125</output> ns</span></div>
+        </div>
+        <div class="wave">
+          <div class="signals mono"><div><span>信号</span>@ A</div><div><span>clk</span><output id="sig-clk" for="a">1</output></div><div><span>rst_n</span><output id="sig-rst_n" for="a">1</output></div><div><span>enable</span><output id="sig-enable" for="a">1</output></div><div><span>count</span><output id="sig-count" for="a">0</output></div><div><span>carry</span><output id="sig-carry" for="a">1</output></div></div>
+          <div class="plot" id="plot" aria-label="脉冲计数器波形" role="group">
+            <svg id="traces" aria-hidden="true"></svg>
+            <div class="line a" id="line-a"><b>A</b></div>
+            <div class="line b" id="line-b"><b>B</b></div>
+            <input type="range" id="a" aria-label="游标 A，纳秒" min="0" max="200" value="115">
+            <input type="range" id="b" aria-label="游标 B，纳秒" min="0" max="200" value="125">
+          </div>
+        </div>
+        <div class="trace-foot"><span id="explain" aria-live="polite">115 ns 时，count 从 7 回到 0。carry 在 125 ns 拉低，高电平持续一个时钟周期。</span><a href="https://github.com/wyhack/VerilogStudio/blob/main/assets/reference.vcd">VCD ↗</a></div>
+      </div>
+      <noscript>启用 JavaScript 可拖动波形游标。</noscript>
+    </div>
+  </section>
+  <section class="max features" aria-label="工作流">
+    <article><div class="index mono">/ 01</div><h3>从文件跳到信号</h3><p>导入目录、文件列表或 Vivado 工程。按 Ctrl+P 搜文件，用 # 查模块，用 @ 查信号，用 > 查命令。</p></article>
+    <article><div class="index mono">/ 02</div><h3>同一份激励，两个引擎</h3><p>按 F5 运行自检。装有 Vivado 时，用 Ctrl+F5 依次运行 Icarus 与 XSim，查看相同时间范围内首次出现的差异。</p></article>
+    <article><div class="index mono">/ 03</div><h3>按需使用 AI</h3><p>接入 OpenAI、Kimi、Claude 等服务。查看可用模型，按模型能力选择思考程度，核对上下文和改动后再应用。</p></article>
+  </section>
+  <section class="max start" id="start" aria-labelledby="start-title">
+    <div>
+      <div class="kicker">WINDOWS · PYTHON 3.12</div>
+      <h2 id="start-title">运行第一个示例</h2>
+      <p>先安装 64 位 Python 3.12 和 Icarus Verilog，将 iverilog 和 vvp 加入 PATH。解压源码，在项目根目录打开 PowerShell。</p>
+      <a class="action" href="https://github.com/wyhack/VerilogStudio/archive/refs/heads/main.zip">下载源码 <span>↓</span></a>
+      <a class="guide" href="https://github.com/wyhack/VerilogStudio/blob/main/README.md">Monaco 构建指南 ↗</a>
+    </div>
+    <div class="quick">
+      <div class="term"><div><span>PowerShell</span><button id="copy" type="button" aria-live="polite">复制命令</button></div><pre tabindex="0"><code id="code">python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run_studio.py --demo --lang zh</code></pre></div>
+      <p>基础源码版使用经典编辑器。进入工程后选择 Icarus，按 F5，检查输出是否包含 <code>TEST_PASS 8 checks</code>。</p>
+    </div>
+  </section>
+</main>
+<footer><div class="max">
+  <a class="brand" href="#top"><img alt="" width="26" height="26" src="media/logo.svg">Verilog Studio</a>
+  <div><a href="https://github.com/wyhack/VerilogStudio/blob/main/LICENSE">GPL-3.0-only</a><a href="https://github.com/wyhack/VerilogStudio/blob/main/THIRD_PARTY.md">第三方组件</a><a href="https://github.com/wyhack/VerilogStudio/issues">报告问题 ↗</a></div>
+</div></footer>
+</body>
+</html>

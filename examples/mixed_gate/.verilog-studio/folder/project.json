@@ -1,0 +1,8 @@
+{
+  "top": "tb_gated_word",
+  "backend": "XSim",
+  "timeout": 120,
+  "wave": true,
+  "vhdl": ["models/gated_word.vhd"],
+  "vhdl_2008": true
+}

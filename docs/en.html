@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Edit Verilog and SystemVerilog on Windows, run Icarus or XSim, and measure pulse widths or locate the first mismatch.">
+  <meta name="theme-color" content="#0c2525">
+  <meta name="color-scheme" content="light">
+  <title>Verilog Studio 2.1.0 · Edit, simulate and debug RTL</title>
+  <link rel="alternate" hreflang="en" href="en.html">
+  <link rel="alternate" hreflang="zh-CN" href="index.html">
+  <link rel="icon" href="media/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="release.css">
+  <script defer src="release.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="max nav">
+    <a class="brand" href="#top" id="top"><img src="media/logo.svg" width="33" height="33" alt="">Verilog Studio</a>
+    <nav aria-label="Main">
+      <a href="#scope">Wave demo</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/wyhack/VerilogStudio/blob/main/CHANGELOG.md">Changes</a>
+    </nav>
+    <div class="out">
+      <a class="language" href="index.html" lang="zh-CN">简体中文</a>
+      <a class="repo" href="https://github.com/wyhack/VerilogStudio">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <div class="max hero">
+    <div class="intro">
+      <div class="meta"><i></i>v2.1.0<span></span>WINDOWS x64</div>
+      <h1>Write RTL.<br><em>See every <br>cycle.</em></h1>
+      <p>Edit Verilog and SystemVerilog, run a self-check and inspect the waveform in one window.</p>
+      <div class="actions"><a class="action" href="#start">Run from source <span aria-hidden="true">↓</span></a><a href="https://github.com/wyhack/VerilogStudio/blob/main/README.en.md">Read the docs <span aria-hidden="true">↗</span></a></div>
+      <div class="mono note">GPL-3.0-only <b>·</b> English & 中文</div>
+    </div>
+    <figure class="viewer">
+      <div class="views">
+        <div role="group" aria-label="Select a screenshot"><button type="button" aria-pressed="true" data-image="workspace-en.png" data-caption="A self-checking simulation with two cursors marking the rising and falling edges of carry.">Debug</button><button type="button" aria-pressed="false" data-image="split-en.png" data-caption="Read the counter beside its testbench. Check each connection against the traces below.">Split editor</button><button type="button" aria-pressed="false" data-image="assistant-en.png" data-caption="Review the selected source, instructions and attachments before sending. This preview is offline.">AI assistant</button></div>
+        <a id="zoom" href="media/workspace-en.png" aria-label="Enlarge screenshot" title="Enlarge screenshot"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></a>
+      </div>
+      <a id="preview" href="media/workspace-en.png"><img id="shot" fetchpriority="high" width="1480" height="936" src="media/workspace-en.png" alt="A self-checking simulation with two cursors marking the rising and falling edges of carry."></a>
+      <figcaption id="caption" aria-live="polite">A self-checking simulation with two cursors marking the rising and falling edges of carry.</figcaption>
+    </figure>
+  </div>
+  <dialog id="large" aria-label="Workbench preview"><form method="dialog"><button aria-label="Close" autofocus>×</button></form><img src="media/workspace-en.png" alt="" width="1480" height="936"></dialog>
+  <section id="scope" aria-labelledby="trace-title">
+    <div class="max">
+      <div class="trace-title">
+        <div>
+          <div class="kicker"><span aria-hidden="true">▂▅▂</span> PULSE_COUNTER.VCD</div>
+          <h2 id="trace-title">How long is the carry pulse?</h2>
+          <p>Drag A or B, or use the arrow keys. These 200 ns come from the example’s Icarus simulation.</p>
+        </div>
+        <div class="delta"><span>Δt</span> <output id="delta" for="a b">10</output> ns</div>
+      </div>
+      <div class="instrument">
+        <div class="controls">
+          <div class="switch" role="group" aria-label="Trace presets">
+            <button type="button" data-a="115" data-b="125" aria-pressed="true">Carry</button>
+            <button type="button" data-a="60" data-b="80" aria-pressed="false">Hold</button>
+            <button type="button" data-a="152" data-b="160" aria-pressed="false">Reset</button>
+          </div>
+          <div class="times mono"><span>A <output id="time-a" for="a">115</output> ns</span><span>B <output id="time-b" for="b">125</output> ns</span></div>
+        </div>
+        <div class="wave">
+          <div class="signals mono"><div><span>Signal</span>@ A</div><div><span>clk</span><output id="sig-clk" for="a">1</output></div><div><span>rst_n</span><output id="sig-rst_n" for="a">1</output></div><div><span>enable</span><output id="sig-enable" for="a">1</output></div><div><span>count</span><output id="sig-count" for="a">0</output></div><div><span>carry</span><output id="sig-carry" for="a">1</output></div></div>
+          <div class="plot" id="plot" aria-label="Pulse counter waveform" role="group">
+            <svg id="traces" aria-hidden="true"></svg>
+            <div class="line a" id="line-a"><b>A</b></div>
+            <div class="line b" id="line-b"><b>B</b></div>
+            <input type="range" id="a" aria-label="Cursor A in nanoseconds" min="0" max="200" value="115">
+            <input type="range" id="b" aria-label="Cursor B in nanoseconds" min="0" max="200" value="125">
+          </div>
+        </div>
+        <div class="trace-foot"><span id="explain" aria-live="polite">At 115 ns, count rolls over from 7 to 0. Carry falls at 125 ns, one clock cycle later.</span><a href="https://github.com/wyhack/VerilogStudio/blob/main/assets/reference.vcd">VCD ↗</a></div>
+      </div>
+      <noscript>Enable JavaScript to move the waveform cursors.</noscript>
+    </div>
+  </section>
+  <section class="max features" aria-label="Workflow">
+    <article><div class="index mono">/ 01</div><h3>Jump from files to signals</h3><p>Open a folder, file list or Vivado project. Press Ctrl+P for files, # for modules, @ for symbols and > for commands.</p></article>
+    <article><div class="index mono">/ 02</div><h3>Compare two simulation engines</h3><p>Run a self-check with F5. With Vivado installed, press Ctrl+F5 to run Icarus and XSim in sequence and inspect the first difference in their shared time range.</p></article>
+    <article><div class="index mono">/ 03</div><h3>Choose what AI sees</h3><p>Connect OpenAI, Kimi, Claude or another supported provider. List models, select a supported reasoning level and review the context and diff before applying edits.</p></article>
+  </section>
+  <section class="max start" id="start" aria-labelledby="start-title">
+    <div>
+      <div class="kicker">WINDOWS · PYTHON 3.12</div>
+      <h2 id="start-title">Run your first example</h2>
+      <p>Install 64-bit Python 3.12 and Icarus Verilog. Put iverilog and vvp on PATH. Unzip the source, then open PowerShell in the project root.</p>
+      <a class="action" href="https://github.com/wyhack/VerilogStudio/archive/refs/heads/main.zip">Download source <span>↓</span></a>
+      <a class="guide" href="https://github.com/wyhack/VerilogStudio/blob/main/README.en.md">Monaco build guide ↗</a>
+    </div>
+    <div class="quick">
+      <div class="term"><div><span>PowerShell</span><button id="copy" type="button" aria-live="polite">Copy commands</button></div><pre tabindex="0"><code id="code">python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run_studio.py --demo --lang en</code></pre></div>
+      <p>The basic source setup uses the classic editor. Choose Icarus and press F5. Look for <code>TEST_PASS 8 checks</code>.</p>
+    </div>
+  </section>
+</main>
+<footer><div class="max">
+  <a class="brand" href="#top"><img alt="" width="26" height="26" src="media/logo.svg">Verilog Studio</a>
+  <div><a href="https://github.com/wyhack/VerilogStudio/blob/main/LICENSE">GPL-3.0-only</a><a href="https://github.com/wyhack/VerilogStudio/blob/main/THIRD_PARTY.md">Third-party notices</a><a href="https://github.com/wyhack/VerilogStudio/issues">Report an issue ↗</a></div>
+</div></footer>
+</body>
+</html>

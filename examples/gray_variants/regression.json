@@ -1,0 +1,36 @@
+{
+  "format": "VerilogStudio.suite.1",
+  "name": "格雷码实现与行为模型对照",
+  "fail_fast": false,
+  "cases": [
+    {
+      "name": "组合逻辑",
+      "top": "tb_gray_encoder"
+    },
+    {
+      "name": "查表行为模型",
+      "top": "tb_gray_encoder",
+      "inputs": {
+        "substitutions": [
+          "rtl/gray_encoder.v => sim/gray_model.v"
+        ],
+        "resources": [
+          "vectors/gray.hex => gray.hex"
+        ]
+      }
+    },
+    {
+      "name": "故障演练 第九号地址翻转",
+      "top": "tb_gray_encoder",
+      "inputs": {
+        "substitutions": [
+          "rtl/gray_encoder.v => sim/gray_model.v"
+        ],
+        "resources": [
+          "vectors/invalid.hex => gray.hex"
+        ]
+      },
+      "enabled": false
+    }
+  ]
+}
