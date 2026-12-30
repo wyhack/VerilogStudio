@@ -4,6 +4,9 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>Keep your RTL, testbench and waveforms in one window.</strong></p>
 <p align="center">
+  <strong><a href="https://wyhack.github.io/VerilogStudio/en.html#scope">Measure the 10 ns carry pulse online</a></strong> · <a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.0">Get the v2.1.0 source</a>
+</p>
+<p align="center">
   <a href="README.md">简体中文</a> · English　|　<a href="assets/guide.en.md">User guide</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="LICENSE">GPL-3.0-only</a>
 </p>
 

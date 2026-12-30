@@ -4,6 +4,9 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>把 RTL、测试平台和波形放在同一个窗口。</strong></p>
 <p align="center">
+  <strong><a href="https://wyhack.github.io/VerilogStudio/#scope">在线测量 10 ns 进位脉冲</a></strong>　·　<a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.0">获取 v2.1.0 源码</a>
+</p>
+<p align="center">
   简体中文 · <a href="README.en.md">English</a>　|　<a href="assets/guide.md">快速上手</a> · <a href="MANUAL.md">使用手册</a> · <a href="CHANGELOG.md">版本说明</a> · <a href="LICENSE">GPL-3.0-only</a>
 </p>
 
