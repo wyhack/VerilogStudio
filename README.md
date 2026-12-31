@@ -4,7 +4,7 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>把 RTL、测试平台和波形放在同一个窗口。</strong></p>
 <p align="center">
-  <strong><a href="https://wyhack.github.io/VerilogStudio/#scope">在线测量 10 ns 进位脉冲</a></strong>　·　<a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.1">获取 v2.1.1 源码</a>
+  <strong><a href="https://wyhack.github.io/VerilogStudio/#scope">在线测量 10 ns 进位脉冲</a></strong>　·　<a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.2.0">获取 v2.2.0 源码</a>
 </p>
 <p align="center">
   简体中文 · <a href="README.en.md">English</a>　|　<a href="assets/guide.md">快速上手</a> · <a href="MANUAL.md">使用手册</a> · <a href="CHANGELOG.md">版本说明</a> · <a href="LICENSE">GPL-3.0-only</a>
@@ -12,9 +12,9 @@
 
 ![Verilog Studio 中文界面，计数器仿真通过，A 和 B 游标标出 10 ns 进位脉冲](docs/media/workspace-zh.png)
 
-**Verilog Studio 2.1.1** 面向 Windows x64，支持 Verilog 和 SystemVerilog 工程。用 Icarus 运行本地自检，用 Vivado XSim 验证混合语言设计。可以从问题列表跳到源文件，也能从第一处失败定位到波形。日常编辑、仿真和测量均可离线进行。
+**Verilog Studio 2.2.0** 面向 Windows x64，支持 Verilog 和 SystemVerilog 工程。用 Icarus 运行本地自检，用 Vivado XSim 验证混合语言设计。可以从问题列表跳到源文件，也能从第一处失败定位到波形。日常编辑、仿真和测量均可离线进行。
 
-**本次更新**重点改善了拖动窗口边框时的响应，尤其是双栏编辑和密集波形同时打开的场景。首次打开时，窗口会为标题栏和任务栏留出空间。调整界面缩放时，Monaco 字号与工作台保持协调。工程索引没有变化时，切换文件可以复用补全列表。[查看改动和复测方法](CHANGELOG.md)
+**2.2.0 的变化**　Windows 默认构建为目录版，启动时直接加载本地组件。看到右下角的「可编辑」就能输入。Monaco 就绪后会保留输入内容和光标。AI 助手在首次使用时加载。拖动窗口边框时，即使打开了查找栏或 AI 侧栏，也会保留编辑区和波形预览。[查看改动和复测方法](CHANGELOG.md)
 
 [双栏编辑截图](docs/media/split-zh.png) · [AI 上下文预览](docs/media/assistant-zh.png) · [示例工程](examples) · [交互式发布页源码](docs/index.html)
 
@@ -81,7 +81,9 @@ python tools/prepare_editor.py
 .\build.ps1
 ```
 
-构建脚本验证锁定的编辑器依赖，本地生成 Monaco 资源与原生组件，并检查两种程序的内容。日常使用建议运行 `dist/VerilogStudio/VerilogStudio.exe` 并保留相邻的 `_internal` 目录。单文件版位于 `dist/VerilogStudio.exe`。缺少 WebView2 时可使用经典编辑器。工作台使用 [Monaco Editor](https://github.com/microsoft/monaco-editor)，不提供 VS Code 扩展宿主。
+默认构建生成 `dist/VerilogStudio/`。双击其中的 `VerilogStudio.exe`，保留相邻的 `_internal`。移动或更新时请先关闭程序，再整体替换文件夹。需要桌面入口时，可以为 EXE 创建快捷方式。需要单文件构建时，运行 `.\build.ps1 -SingleFile -Destination outputs/single`。
+
+构建脚本会核对编辑器依赖，在本机生成 [Monaco Editor](https://github.com/microsoft/monaco-editor) 资源和原生组件。缺少 WebView2 时可使用经典编辑器。工作台没有 VS Code 扩展宿主。
 
 ## 验证与贡献
 
@@ -90,6 +92,8 @@ python tools/verify_local.py outputs/check-source.log
 python tools/verify_local.py outputs/check-native.log --native
 ```
 
-第二条命令要求已完成本地构建。桌面验收和双引擎测试见[使用手册](MANUAL.md)。运行仿真前请确认工程和测试平台来源可信。提交改动时请附最小复现、预期行为和验证方法。界面文案变更请同时更新中英文并检查两种布局。
+第二条命令要求已完成本地构建。要在使用电脑的同时测试目录版，运行 `python tools/verify_background.py outputs/desktop-220 --full`。脚本在独立的 Windows 桌面上验证输入、撤销、缩放和中英文工作台。无法隔离时会停止。重复运行请换一个新目录。
+
+桌面验收和双引擎测试见[使用手册](MANUAL.md)。运行仿真前请确认工程和测试平台来源可信。提交改动时请附最小复现、预期行为和验证方法。界面文案变更请同时更新中英文并检查两种布局。
 
 项目自研代码按 [GPL-3.0-only](LICENSE) 发布。第三方组件各自的版权和许可见[组件清单](THIRD_PARTY.md)。仓库提供源码与构建步骤，未包含个人配置、预编译 Windows 包或 Vivado。

@@ -40,6 +40,7 @@ MODULES = (
     "test_segments",
     "test_semantic",
     "test_snapshot_diff",
+    "test_startup",
     "test_substitutions",
     "test_suite",
     "test_timing",

@@ -9,6 +9,7 @@ from itertools import islice
 from PyQt5 import sip
 from PyQt5.QtCore import QEventLoop, QObject, QPoint, QRect, Qt, QTimer
 from PyQt5.QtGui import QKeySequence, QTextCursor
+from PyQt5.QtWidgets import QApplication
 
 from ..i18n import language as ui_language, tr
 from ..intellisense import at_cursor, describe_port
@@ -260,6 +261,7 @@ class WebEditor(QObject):
         self.page = None
         self.channel = None
         self.epoch = 0
+        self.local_quiet_at = 0.0
         self.ready = False
         self.failed = ""
         self.updating = False
@@ -435,9 +437,28 @@ class WebEditor(QObject):
         self.request()
 
     def content(self, ed):
-        if not self.incoming and self.current() is ed:
+        if self.incoming:
+            return
+        if ed.web_mode and ed.web is None and ed is self.g.currentWidget():
+            self.local_quiet_at = time.monotonic() + 0.1
+        if self.current() is ed:
             self.dirty = True
             self.request()
+
+    def local_input(self, ed):
+        # Keep the native document interactive until the matching open reply.
+        # Preedit belongs to Qt's input method and is not committed text yet.
+        if not ed.web_mode or ed.web is not None:
+            return False
+        block = ed.textCursor().block()
+        layout = block.layout() if block.isValid() else None
+        return bool(
+            time.monotonic() < self.local_quiet_at
+            or (layout and layout.preeditAreaText())
+            or ed.completer.popup().isVisible()
+            or ed.suggestion.isVisible()
+            or (ed.hasFocus() and QApplication.mouseButtons() & Qt.LeftButton)
+        )
 
     def flush(self):
         """Finish all preceding web edits before saving or replacing this document."""
@@ -507,6 +528,9 @@ class WebEditor(QObject):
                         self.request()
                         return
                     self.reset_view()
+                if self.local_input(ed):
+                    self.refresh_timer.start(40)
+                    return
                 self.epoch += 1
                 self.dirty = False
                 self.pending_meta = False
@@ -524,13 +548,10 @@ class WebEditor(QObject):
                     if not a.shortcut().isEmpty()
                 }
                 names = (set(self.shortcuts) - LOCAL_KEYS) | {"Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Shift+Z"}
-                if not self.page.mounted:
-                    # Give the controller its actual client rectangle before opening a model.
+                if not self.page.isVisible():
+                    # Size the hidden renderer without covering the editor or stealing focus.
                     self.page.setGeometry(QRect(ed.mapTo(self.g, QPoint()), ed.size()))
-                    self.page.show()
-                    self.page.raise_()
-                    self.page.bounds()
-                    self.page.mounted = True
+                    self.page.bounds(hidden=True)
                 metadata = word_data(ed, self.main.index, self.main.issues)
                 self.channel.metadata = metadata
                 self.load_timer.start()
@@ -541,7 +562,7 @@ class WebEditor(QObject):
                     shortcuts=sorted(names),
                     config=self.config(),
                     bounds=dict(width=ed.width(), height=ed.height()),
-                    focus=self.channel.focus,
+                    focus=self.channel.focus and self.page.isVisible(),
                     **caret(ed),
                     **metadata,
                 )
@@ -606,6 +627,12 @@ class WebEditor(QObject):
                 self.fail(tr("收到的源码长度不一致。"))
                 return
             self.load_timer.stop()
+            if self.dirty or self.local_input(ed) or ed is not self.g.currentWidget():
+                # Local input between open and opened wins, including equal-length edits.
+                # Leave the old epoch waiting so delayed browser messages are ignored.
+                self.dirty = True
+                self.request()
+                return
             c.waiting = False
             ed.web = self
             ed.setUpdatesEnabled(False)
@@ -716,18 +743,21 @@ class EditorEngine:
         if not hasattr(self, "engine_label"):
             return
         web = self.editors.web
-        label = (
-            "Monaco"
-            if web.live()
-            else (tr("载入编辑器…") if web.enabled() and self.current() else tr("经典编辑"))
-        )
+        ed = self.current()
+        pending = bool(web.enabled() and ed and not web.live())
+        writable = pending and not self.loading and not ed.isReadOnly()
+        label = "Monaco" if web.live() else tr("经典编辑")
+        if pending:
+            label = tr("可编辑") if writable else tr("载入编辑器…")
         self.engine_label.setText(label)
         for item in getattr(self, "editor_commands", []):
             item.setEnabled(web.live())
         self.engine_label.setToolTip(
             web.failed
             or (
-                tr("切换到经典编辑器")
+                tr("可直接输入。Monaco 就绪后会保留当前内容和光标。")
+                if writable
+                else tr("切换到经典编辑器")
                 if web.live()
                 else tr("切换到 Monaco")
                 if self.web_available

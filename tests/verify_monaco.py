@@ -79,6 +79,8 @@ def main(out=None, *, build=None):
     w.prefer_monaco = True
     w.resize(1460, 895)
     w.show()
+    if w.isMinimized():
+        w.showNormal()
     checks = []
     measures = {}
 

@@ -1,5 +1,9 @@
 # Verilog Studio · Getting started
 
+## Open the Windows folder build
+
+Extract the entire archive to a local folder. Open **VerilogStudio.exe** inside **VerilogStudio**, keeping **_internal** beside it. For desktop access, create a shortcut to the executable. Copy the whole directory when moving between machines. Save your work and close the old version before extracting an update into a separate directory.
+
 ## Language and workspace
 
 Open **View → Language / 语言**, choose English or 简体中文, and reopen the application. The current window stays open so you can save your work. In a Chinese window look for **视图 → Language / 语言**. `--lang en` and `--lang zh` override the preference for one launch. File names, source comments, log text from external tools and user notes are kept verbatim.
@@ -20,7 +24,7 @@ A successful process exit alone is inconclusive. Print an explicit `TEST_PASS` o
 
 ## Editing and source recovery
 
-**Monaco** in the status bar indicates that the bundled editor is active. It uses the local WebView2 Runtime. If initialization fails, the classic editor stays available. Click the editor name or use **View → Use Monaco Editor** to switch. Neither editor needs an AI account.
+Start typing when the status bar says **Editable**. The editor waits for unfinished IME input, then carries your text and cursor into Monaco. **Monaco** in the status bar indicates that the bundled editor is active. It uses the local WebView2 Runtime. If initialization fails, the classic editor stays available. Click the editor name or use **View → Use Monaco Editor** to switch. Neither editor needs an AI account.
 
 - In `sim/tb_pulse_counter.v`, remove the port name after the dot in `.count  (count )` while retaining the expression in parentheses. Press **Ctrl+Space** after the dot to suggest missing ports. Named parameter suggestions include defaults. Use Edit → Monaco Editor → Show Suggestions if the input method owns this shortcut.
 - **F12** on the formal port jumps to its declaration in the design. On the expression inside parentheses it jumps to the local signal. **Alt+Left** and **Alt+Right** navigate history. **Shift+F12** finds references.

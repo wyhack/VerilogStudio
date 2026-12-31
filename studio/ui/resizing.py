@@ -11,14 +11,19 @@ import ctypes
 import logging
 import math
 import os
+import time
+from array import array
 from ctypes import wintypes
+from threading import Event, get_ident
 
 from PyQt5 import sip
-from PyQt5.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PyQt5.QtGui import QColor, QImage, QPainter, QRegion
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QLineEdit, QWidget
 
 MAX_PIXELS = 12 * 1024 * 1024
+WM_NCMOUSEMOVE = 0xA0
+WM_MOUSEMOVE = 0x200
 WM_SIZE = 0x05
 WM_ENTERSIZEMOVE = 0x231
 WM_SIZING = 0x214
@@ -40,6 +45,84 @@ def _messenger(name, result):
 
 _post = _messenger("PostMessageW", wintypes.BOOL)
 _send = _messenger("SendMessageW", ctypes.c_ssize_t)
+
+
+def _client_api():
+    if os.name == "nt":
+        try:
+            fn = ctypes.WinDLL("user32", use_last_error=True).GetClientRect
+            fn.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            fn.restype = wintypes.BOOL
+            return fn
+        except (AttributeError, OSError):
+            pass
+    return None
+
+
+_client_rect = _client_api()
+
+
+def _frame_pixels(win, ratio):
+    # Rounding a physical size to Qt units and back can lose one pixel,
+    # even at 200%. Match the actual client before allocating the capture.
+    width, height = (int(v * ratio + 0.5) for v in (win.width(), win.height()))
+    if ratio > 1 and _client_rect is not None:
+        rect = wintypes.RECT()
+        if _client_rect(int(win.winId()), ctypes.byref(rect)):
+            if abs(rect.right - width) > 1 or abs(rect.bottom - height) > 1:
+                # The client and Qt are in different layout states.
+                return 0, 0
+            return rect.right, rect.bottom
+    return width, height
+
+
+def _thread_api():
+    if os.name == "nt":
+        try:
+            api = ctypes.WinDLL("kernel32", use_last_error=True)
+            api.GetCurrentThread.argtypes = []
+            api.GetCurrentThread.restype = wintypes.HANDLE
+            api.GetThreadPriority.argtypes = [wintypes.HANDLE]
+            api.GetThreadPriority.restype = ctypes.c_int
+            api.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
+            api.SetThreadPriority.restype = wintypes.BOOL
+            return api
+        except (AttributeError, OSError):
+            pass
+    return None
+
+
+_thread = _thread_api()
+
+
+class _ResizePriority:
+    """Give the GUI thread one extra scheduling level only during a live drag."""
+
+    def __init__(self):
+        self.owner = get_ident()
+        self.active = False
+
+    def begin(self):
+        if _thread is None or self.active or get_ident() != self.owner:
+            return
+        # Leave custom priorities alone. Use only the calling thread pseudo-handle.
+        thread = _thread.GetCurrentThread()
+        if _thread.GetThreadPriority(thread) == 0:
+            self.active = bool(_thread.SetThreadPriority(thread, 1))
+
+    def restore(self):
+        if not self.active:
+            return True
+        if get_ident() != self.owner:
+            return False
+        thread = _thread.GetCurrentThread()
+        level = _thread.GetThreadPriority(thread)
+        if level == 0x7FFFFFFF:  # THREAD_PRIORITY_ERROR_RETURN
+            return False
+        if level == 1 and not _thread.SetThreadPriority(thread, 0):
+            return False
+        self.active = False
+        return True
 
 
 def fitted_window(area, frame, client, initial):
@@ -73,58 +156,64 @@ def _box(widget, owner, ratio):
                  int((y + widget.height()) * ratio + 0.5) - top)
 
 
-def _control_frame(win, page):
+def _control_frame(win, page, *, fallback=True):
     read = getattr(getattr(page, "api", None), "vs_webview_controls", None)
     if read and page.handle:
         ratio = win.devicePixelRatioF()
-        width, height = (int(v * ratio + 0.5) for v in (win.width(), win.height()))
-        if 0 < width * height <= MAX_PIXELS:
+        width, height = _frame_pixels(win, ratio)
+        if width > 2 and height > 2 and width * height <= MAX_PIXELS:
             image = QImage(width, height, QImage.Format_RGB32)
             if not image.isNull() and read(page.handle, int(image.bits()), width, height):
                 # Some virtual displays return all black even on success.
                 if image.pixel(2, 2) & 0xFFFFFF:
                     image.setDevicePixelRatio(ratio)
                     return image
-    return win.grab().toImage()
+    return win.grab().toImage() if fallback else None
 
 
 class _Controls:
     """Map static pixels to widgets. Splitters, heights and buttons remain under Qt's control."""
 
-    def __init__(self, win, page=None):
+    def __init__(self, win, page=None, source=None):
         self.win = win
-        self.source = _control_frame(win, page)
+        self.api = getattr(page, "api", None)
+        self.bulk = False
+        self.hover_hit = source is not None
+        self.source = source if self.hover_hit else _control_frame(win, page)
         if self.source.isNull():
             raise RuntimeError("No control frame available")
         self.ratio = self.source.devicePixelRatioF()
         self.source.setDevicePixelRatio(1)
         self.items = []
-        self.opaque = []
         self.image = None
+        self.assistant = win.assistant_slot.isVisible()
+        self.searches = [g.find for g in win.groups if g.isVisible() and g.find.isVisible()]
         self.bar(win.top, "#161e29", "#283341")
         self.bar(win.rail_buttons[0][0].parentWidget(), "#101620", "#283341", "rail")
         self.bar(win.errors.parentWidget(), "#15202b", "#293747", "status")
         if win.side.isVisible():
             self.sidebar(win.side)
+        if self.assistant:
+            self.bar(win.assistant_slot, "#141b25")
         for group in win.groups:
             if group.isVisible():
                 self.add(group.tabBar())
                 self.bar(group.cornerWidget(), "#151d28")
                 self.bar(group.crumb_bar, "#10151e", "#212b39")
+                if group.find in self.searches:
+                    self.bar(group.find, "#131a24", "#25303e")
         if win.results.isVisible():
             self.bottom(win.results)
 
     def add(self, widget, background="", border="", mode="copy"):
         if widget.isVisible() and not widget.size().isEmpty():
             source = _box(widget, self.win, self.ratio)
-            if background:
-                self.opaque.append(widget)
             self.items.append(
                 (
                     widget,
                     source,
-                    QColor(background) if background else None,
-                    QColor(border) if border else None,
+                    QColor(background).rgb() - 0x100000000 if background else 0,
+                    QColor(border).rgb() - 0x100000000 if border else 0,
                     mode,
                 )
             )
@@ -132,7 +221,12 @@ class _Controls:
     def bar(self, bar, background, border="", mode="fill"):
         self.add(bar, background, border, mode)
         for item in bar.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
-            self.add(item)
+            if isinstance(item, QLineEdit):
+                self.add(item, "#10151e")
+            elif hasattr(bar, "rep_box") and item is bar.rep_box:
+                self.bar(item, background)
+            else:
+                self.add(item)
 
     def sidebar(self, side):
         self.add(side, "#141b25", mode="fill")
@@ -162,14 +256,49 @@ class _Controls:
         self.add(c.verticalScrollBar())
         self.add(c.horizontalScrollBar())
 
+    def _compose(self, commands):
+        # Seven integers per rectangle. A zero color means copy from the
+        # original control layer. Signed colors keep the opaque alpha byte.
+        image, source = self.image, self.source
+        blit = getattr(self.api, "vs_webview_blit", None)
+        if (blit and source.format() == QImage.Format_RGB32
+                and source.bytesPerLine() == source.width() * 4 and len(commands) <= 16384 * 7):
+            buf = array("i", commands)
+            if buf.itemsize == 4 and blit(
+                int(image.bits()), image.width(), image.height(),
+                int(source.constBits()), source.width(), source.height(),
+                buf.buffer_info()[0], len(commands) // 7,
+            ):
+                return True
+        # Remote displays, older DLLs and other image formats use Qt.
+        p = QPainter(image)
+        try:
+            p.setCompositionMode(QPainter.CompositionMode_Source)
+            rows = iter(commands)
+            for x, y, width, height, sx, sy, color in zip(*([rows] * 7), strict=True):
+                if color:
+                    p.fillRect(x, y, width, height, QColor.fromRgb(color & 0xFFFFFF))
+                else:
+                    p.drawImage(QPoint(x, y), source, QRect(sx, sy, width, height))
+        finally:
+            p.end()
+        return False
+
+    def present(self, page):
+        image = self.image
+        return page.api.vs_webview_present(
+            page.handle, int(image.constBits()), image.width(), image.height()
+        )
+
     def paint(self):
         w = self.win
         ratio = self.ratio
-        if ratio != w.devicePixelRatioF():
+        if (ratio != w.devicePixelRatioF() or self.assistant != w.assistant_slot.isVisible()
+                or self.searches != [g.find for g in w.groups if g.isVisible() and g.find.isVisible()]):
             return False
         width, height = math.ceil(w.width() * ratio) + 1, math.ceil(w.height() * ratio) + 1
         if self.image is None or self.image.width() < width or self.image.height() < height:
-            # Leave room for the next several sizes. Never create an unbounded backing store.
+            # Leave headroom for a growing window, bounded even at high DPI.
             x, y = (width + 255) // 256 * 256, (height + 127) // 128 * 128
             if x * y > MAX_PIXELS:
                 return False
@@ -177,58 +306,50 @@ class _Controls:
             if self.image.isNull():
                 return False
             self.image.fill(QColor("#131a24"))
-        # Blit the static controls at a 1:1 pixel ratio. At fractional DPI,
-        # scaling each small icon separately forces a resampling pass.
+        # Compose only the controls and gaps. WebView2 owns its child windows.
         self.image.setDevicePixelRatio(1)
-        p = QPainter(self.image)
-        try:
-            # WebView2 already owns the two largest rectangles. The native
-            # blit clips child windows, so never clear those pixels twice.
-            p.setCompositionMode(QPainter.CompositionMode_Source)
-            client = QRect(0, 0, width, height)
-            editor = _box(w.editor_area, w, ratio)
-            gaps = QRegion(client).subtracted(QRegion(editor))
-            # The side tree, toolbars and waveform cover nearly the rest of
-            # the client. Clear just the separators and uncovered gaps.
-            for widget in self.opaque:
-                if not sip.isdeleted(widget) and widget.isVisible():
-                    gaps = gaps.subtracted(QRegion(_box(widget, w, ratio)))
-            surface = QRegion(editor)
-            for group in w.groups:
-                if group.isVisible():
-                    surface = surface.subtracted(QRegion(_box(group.web.page, w, ratio)))
-            for region, color in ((gaps, "#2b3645"), (surface, "#151d28")):
-                p.setClipRegion(region)
-                p.fillRect(client, QColor(color))
-            p.setClipping(False)
-            for widget, src, bg, rule, mode in self.items:
-                if sip.isdeleted(widget) or not widget.isVisible():
-                    continue
-                d = _box(widget, w, ratio)
-                if bg is not None and mode != "wave":
-                    p.fillRect(d, bg)
-                if rule is not None:
-                    if mode == "rail":
-                        p.fillRect(d.right(), d.top(), 1, d.height(), rule)
-                    else:
-                        p.fillRect(d.left(), d.top() if mode == "status" else d.bottom(), d.width(), 1, rule)
-                if mode == "wave":
-                    p.save()
-                    try:
-                        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-                        p.translate(d.topLeft())
-                        p.setClipRect(0, 0, d.width(), d.height())
-                        p.scale(ratio, ratio)
-                        if not w.results.wave.canvas.paint_preview(p):
-                            return False
-                    finally:
-                        p.restore()
-                elif mode == "copy":
-                    size = src.size().boundedTo(d.size())
-                    p.drawImage(d.topLeft(), self.source, QRect(src.topLeft(), size))
-        finally:
-            p.end()
-            self.image.setDevicePixelRatio(ratio)
+        editor = _box(w.editor_area, w, ratio)
+        gaps = QRegion(0, 0, width, height).subtracted(QRegion(editor))
+        surface = QRegion(editor)
+        for group in w.groups:
+            if group.isVisible():
+                surface -= QRegion(_box(group.web.page, w, ratio))
+        controls = []
+        wave = None
+        for widget, src, bg, rule, mode in self.items:
+            if sip.isdeleted(widget) or not widget.isVisible():
+                continue
+            d = _box(widget, w, ratio)
+            x, y, dw, dh = d.getRect()
+            if bg:
+                gaps -= QRegion(d)
+                if mode != "wave" and (mode != "copy" or dw > src.width() or dh > src.height()):
+                    controls.extend((x, y, dw, dh, 0, 0, bg))
+            if rule:
+                if mode == "rail":
+                    controls.extend((d.right(), y, 1, dh, 0, 0, rule))
+                else:
+                    controls.extend((x, y if mode == "status" else d.bottom(), dw, 1, 0, 0, rule))
+            if mode == "copy":
+                controls.extend((x, y, min(dw, src.width()), min(dh, src.height()), src.x(), src.y(), 0))
+            elif mode == "wave":
+                wave = d
+        under = []
+        for region, color in ((gaps, 0x2B3645), (surface, 0x151D28)):
+            for r in region.rects():
+                under.extend((*r.getRect(), 0, 0, color))
+        self.bulk = self._compose(under + controls)
+        if wave is not None:
+            p = QPainter(self.image)
+            try:
+                p.translate(wave.topLeft())
+                p.setClipRect(0, 0, wave.width(), wave.height())
+                p.scale(ratio, ratio)
+                if not w.results.wave.canvas.paint_preview(p):
+                    return False
+            finally:
+                p.end()
+        self.image.setDevicePixelRatio(ratio)
         return True
 
 
@@ -242,6 +363,9 @@ class LiveResize(QObject):
         self.queued_size = None
         self.delivering_size = False
         self.in_loop = False
+        self.priority = _ResizePriority()
+        # Only this signal crosses to the simulation worker, never a QWidget.
+        self.preview_active = Event()
         self.screen = None
         self.first_fit = True
         self.fit_due = False
@@ -254,6 +378,72 @@ class LiveResize(QObject):
         self.idle = QTimer(self)
         self.idle.setSingleShot(True)
         self.idle.timeout.connect(self.settle)
+        self.hover = None
+        self.hover_timer = QTimer(self)
+        self.hover_timer.setSingleShot(True)
+        self.hover_timer.timeout.connect(self.prepare_hover)
+        self.hover_expiry = QTimer(self)
+        self.hover_expiry.setSingleShot(True)
+        self.hover_expiry.timeout.connect(self.forget_hover)
+        window.installEventFilter(self)
+
+    def border_hover(self, hit):
+        # Only a brief pause over an actual resize edge merits a speculative
+        # read. Never render the widget tree or load an editor during hover.
+        if not 10 <= hit <= 17:
+            self.forget_hover()
+        elif (not self.in_loop and not self.armed and self.controls is None
+              and not self.hover_timer.isActive() and not self.hover_expiry.isActive()):
+            self.hover_timer.start(45)
+
+    def prepare_hover(self):
+        w = self.win
+        if self.in_loop or self.controls or not w.updatesEnabled() or w.assistant_slot.isVisible():
+            return
+        page = self._visible_page()
+        if page is None or not w.isVisible():
+            return
+        self.hover_expiry.start(500)
+        try:
+            source = _control_frame(w, page, fallback=False)
+            if source is not None:
+                self.hover = (page, source, w.size(), w.devicePixelRatioF(), time.monotonic())
+        except (RuntimeError, MemoryError, OSError, ValueError):
+            self.hover = None
+
+    def forget_hover(self):
+        self.hover_timer.stop()
+        self.hover_expiry.stop()
+        self.hover = None
+
+    def release_priority(self):
+        self.preview_active.clear()
+        if not self.priority.restore():
+            QTimer.singleShot(35, self.priority.restore)
+
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.WindowDeactivate, QEvent.Hide, QEvent.Close) and (
+            self.priority.active or self.preview_active.is_set()
+        ):
+            self.release_priority()
+        if self.hover is not None and event.type() in (
+            QEvent.UpdateRequest, QEvent.Paint, QEvent.LayoutRequest, QEvent.Resize,
+            QEvent.Hide, QEvent.WindowStateChange, QEvent.Close
+        ):
+            # Keep the expiry running to limit reads even for a busy UI.
+            self.hover = None
+        return False
+
+    def take_hover(self, page):
+        hint = self.hover
+        self.forget_hover()
+        if hint is not None:
+            prior, source, size, scale, stamp = hint
+            if (prior is page and size == self.win.size() and scale == self.win.devicePixelRatioF()
+                    and time.monotonic() - stamp <= 0.5 and not self.win.assistant_slot.isVisible()
+                    and (source.width(), source.height()) == _frame_pixels(self.win, scale)):
+                return source
+        return None
 
     def activation_changed(self):
         # Qt may deliver the activation of a background window *after*
@@ -318,7 +508,7 @@ class LiveResize(QObject):
 
     def _visible_page(self):
         w = self.win
-        if w.isMinimized() or w.isMaximized() or w.ai.isVisible() or not w.web_available:
+        if w.isMinimized() or w.isMaximized() or not w.web_available:
             return None
         target = None
         for group in w.groups:
@@ -327,7 +517,6 @@ class LiveResize(QObject):
                     not group.web.live()
                     or not group.web.page.isVisible()
                     or not group.web.page.handle
-                    or group.find.isVisible()
                 ):
                     return None
                 target = group.web.page
@@ -369,7 +558,11 @@ class LiveResize(QObject):
                 self.schedule()
         elif code == WM_RESIZE_LAYOUT:
             self._apply_size()
+        elif code == WM_MOUSEMOVE and not self.in_loop:
+            if self.hover_timer.isActive() or self.hover_expiry.isActive():
+                self.forget_hover()
         elif code == WM_ENTERSIZEMOVE:
+            self.hover_timer.stop()
             self.in_loop = True
             self.armed = True
         elif code in (WM_EXITSIZEMOVE, WM_CANCELMODE, WM_DPICHANGED):
@@ -391,7 +584,9 @@ class LiveResize(QObject):
                     self.armed = False
                     return
                 try:
-                    self.controls = _Controls(w, page)
+                    self.preview_active.set()
+                    self.priority.begin()
+                    self.controls = _Controls(w, page, self.take_hover(page))
                     w.setUpdatesEnabled(False)
                 except Exception:
                     logging.exception("Resize preparation failed")
@@ -419,12 +614,8 @@ class LiveResize(QObject):
             if self.controls is not controls:
                 return
             page = self._visible_page()
-            if page and controls.paint():
-                image = controls.image
-                if page.api.vs_webview_present(
-                    page.handle, int(image.constBits()), image.width(), image.height()
-                ):
-                    return
+            if page and controls.paint() and controls.present(page):
+                return
         except Exception:
             logging.exception("Resize preview failed")
         self.abort()
@@ -442,6 +633,8 @@ class LiveResize(QObject):
             self.request_fit()
 
     def finish(self):
+        self.release_priority()
+        self.forget_hover()
         self.idle.stop()
         self._apply_size()
         self.repaint.stop()

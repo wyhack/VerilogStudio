@@ -220,6 +220,8 @@ def run(out, build=None):
     w.setAttribute(Qt.WA_ShowWithoutActivating)
     w.resize(1440, 900)
     w.show()
+    if w.isMinimized():
+        w.showNormal()
     a,b = [g.web for g in w.groups]
     c = w.results.wave.canvas
 
@@ -330,6 +332,7 @@ def run(out, build=None):
                 assert w.updatesEnabled() and state.controls is None, title
             else:
                 wait(lambda:w.updatesEnabled() and state.controls is None,3)
+            assert not state.priority.active, title
             if release != 0x0232:
                 driver.send(driver.window,0x0232,0,0)
             assert_live(title)

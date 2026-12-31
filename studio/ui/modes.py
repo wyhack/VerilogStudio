@@ -97,7 +97,7 @@ class ViewModes:
             main=self.workspace.sizes(),
             vertical=self.vertical.sizes(),
             side=not self.side.isHidden(),
-            assistant=not self.ai.isHidden(),
+            assistant=not self.assistant_slot.isHidden(),
             panel=not self.results.isHidden(),
             editor=not self.editor_area.isHidden(),
             page=self.results.tabs.currentIndex(),
@@ -120,7 +120,7 @@ class ViewModes:
         self.results.max_btn.setIcon(icon("up" if prior["editor"] else "down", DIM, 16))
         if prior["side"] and not (prior["assistant"] and self.width() < 1370):
             self.show_side(self.side.stack.currentIndex())
-        self.ai.setVisible(prior["assistant"])
+        self.assistant_slot.setVisible(prior["assistant"])
         self.hidden_for_ai = prior["hidden_for_ai"] or (
             prior["assistant"] and prior["side"] and self.width() < 1370
         )
@@ -148,10 +148,10 @@ class ViewModes:
                 self.prior_layout = self._capture_layout()
                 if self.results.isVisible() and self.editor_area.isVisible():
                     self.wave_height = self.results.height()
-                if self.ai.isVisible():
-                    self.ai_width = self.ai.width()
+                if self.assistant_slot.isVisible():
+                    self.ai_width = self.assistant_slot.width()
                 self.hide_side()
-                self.ai.hide()
+                self.assistant_slot.hide()
                 self.hidden_for_ai = False
                 self.assistant_btn.setStyleSheet("")
             self.view_mode = mode

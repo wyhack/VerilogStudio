@@ -7,7 +7,6 @@ from PyQt5.QtWidgets import QApplication, QDialog, QPlainTextEdit, QSplitter
 from ..i18n import tr
 from ..runner import STATUS
 from ..snapshot_diff import inspect_run, render_change
-from .assistant import DiffColors
 from .common import Job, Table, setup_dialog
 from .theme import CYAN, GOLD, MINT, MUTED, RED, TEXT, button, font, label, row
 
@@ -33,6 +32,8 @@ class SnapshotDialog(QDialog):
         self.text.setReadOnly(True)
         self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.text.setFont(font(14, mono=True))
+        from .assistant import DiffColors
+
         self.highlighter = DiffColors(self.text.document())
         split.addWidget(self.text)
         split.setSizes([360, 660])

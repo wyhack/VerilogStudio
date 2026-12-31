@@ -85,6 +85,8 @@ def main():
     w.prefer_monaco = True
     w.resize(1420, 880)
     w.show()
+    if w.isMinimized():
+        w.showNormal()
     left, right = [group.web for group in w.groups]
     report = dict(
         version=studio.VERSION, language=args.lang,

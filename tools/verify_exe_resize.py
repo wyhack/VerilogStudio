@@ -21,7 +21,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from studio.examples import EXAMPLES
+from studio.jobqueue import _times
+from tools.runtime_manifest import runtime_id
 from tools.verify_portable import digest, environment
+
+
+def load_since(before, after):
+    return round(100 * (1 - (after[0] - before[0]) / max(1, after[1] - before[1])), 1)
+
+
+def typing_check(out, exe, expected):
+    """Measure the release process through a complete input round trip."""
+    if os.name != "nt" or not __debug__ or digest(exe) != expected:
+        raise ValueError("Run the Windows test with assertions and the tested EXE digest")
+    runtime = runtime_id(exe)
+    out.mkdir(parents=True, exist_ok=False)
+    env = environment(out)
+    target = out / "demo"
+    cpu = _times()
+    start = time.perf_counter_ns()
+    subprocess.run([str(exe), "--self-test-startup", str(target)], env=env, cwd=out,
+                   check=True, timeout=180)
+    proof = json.loads((target / "startup.json").read_text("utf8"))
+    assert proof["ok"] and proof["frozen"]
+    stages = ("shown", "project", "editor", "input", "undo", "restored")
+    # Windows perf_counter_ns is a system-wide clock shared by both processes.
+    ms = {key: round((proof["stamps"][key] - start) / 1e6, 3) for key in stages}
+    assert ms["shown"] > 0 and list(ms.values()) == sorted(ms.values())
+    ms["first_edit"] = round((proof["stamps"]["first_edit"] - start) / 1e6, 3)
+    assert ms["project"] <= ms["first_edit"] <= ms["input"]
+    assert digest(exe) == expected and runtime == runtime_id(exe)
+    report = dict(version=proof["version"], exe_sha256=expected, runtime_sha256=runtime,
+                  ms=ms, local=proof["local"], system_cpu=load_since(cpu, proof["cpu_at_input"]), ok=True)
+    (out / "typing.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    print("PASS launch to local Unicode input and undo (ms)", ms, flush=True)
 
 
 def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
@@ -128,6 +161,8 @@ def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
     title = project.name + "  —  Verilog Studio"
     assert not find(None, title)
     report = {"exe_sha256": expected, "scale": scale, "ok": False, "changes": []}
+    if not startup_only:
+        report["runtime_sha256"] = runtime_id(exe)
 
     def record():
         (out / "exe_resize.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
@@ -136,6 +171,7 @@ def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = 4  # SW_SHOWNOACTIVATE
+    cpu = _times()
     started = time.perf_counter()
     child = subprocess.Popen([str(exe), str(project)], cwd=out, env=env, startupinfo=startup)
     hwnd = None
@@ -145,12 +181,14 @@ def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
         project_ms = round((time.perf_counter() - started) * 1000, 2)
         await_condition(lambda: len(pages()) == 1, 60)
         editor_ms = round((time.perf_counter() - started) * 1000, 2)
-        report.update(project_window_ms=project_ms, editor_child_ms=editor_ms)
+        report.update(project_window_ms=project_ms, editor_child_ms=editor_ms,
+                      startup_cpu=load_since(cpu, _times()))
         print('Launch to project and visible editor child (ms)', project_ms, editor_ms, flush=True)
         time.sleep(0.65)
         origin = dims(hwnd)
-        assert set_rect(hwnd, None, origin.left, origin.top, round(1460 * scale), round(938 * scale), 0x214)
-        time.sleep(0.55)
+        if not startup_only:
+            assert set_rect(hwnd, None, origin.left, origin.top, round(1460 * scale), round(938 * scale), 0x214)
+            time.sleep(0.55)
         origin = dims(hwnd)
         start = pages()
         assert len(start) == 1
@@ -212,6 +250,8 @@ def check(out, exe, expected, all_edges=False, scale=1.0, startup_only=False):
     assert report["exit_code"] == 0
     assert all(digest(f) == sha for f, sha in copies.items())
     assert digest(exe) == expected
+    if not startup_only:
+        assert runtime_id(exe) == report["runtime_sha256"]
     report.update(inputs_unchanged=len(copies), ok=True)
     record()
     print("PASS", flush=True)
@@ -228,6 +268,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--scale", type=float, choices=(1.0, 1.25, 1.5, 2.0), default=1.0, help="Scale only the test window"
     )
-    parser.add_argument('--startup',action='store_true',help='Measure project and editor visibility without a resize sequence')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--startup", action="store_true", help="Measure project and editor visibility without resizing")
+    mode.add_argument("--typing", action="store_true", help="Measure first input and undo in a fresh demo")
     opts = parser.parse_args()
-    check(opts.out.resolve(), opts.exe.resolve(strict=True), opts.sha256.lower(), opts.all_edges, opts.scale, opts.startup)
+    args = opts.out.resolve(), opts.exe.resolve(strict=True), opts.sha256.lower()
+    if opts.typing:
+        if opts.all_edges or opts.scale != 1.0:
+            parser.error("--typing cannot be combined with resize options")
+        typing_check(*args)
+    else:
+        check(*args, opts.all_edges, opts.scale, opts.startup)

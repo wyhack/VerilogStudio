@@ -355,7 +355,7 @@ class PaneActions:
         ed.formatInstance.connect(self.format_current)
         ed.traceSymbol.connect(self.trace_symbol)
         ed.askAi.connect(self.ai_action)
-        ed.stopQuick.connect(self.ai.stop_quick)
+        ed.stopQuick.connect(lambda: self._assistant and self._assistant.stop_quick())
         ed.findRequested.connect(lambda replace: self.open_find(ed, replace))
         ed.fontChanged.connect(self.set_font_size)
         ed.moved.connect(lambda: self.view_moved(ed))

@@ -264,6 +264,11 @@ def history(project, limit=100):
     return ret
 
 
+# A path prefix can start only at the beginning of a non-delimiter run.
+# Do not try every suffix of a long vector while looking for a source name.
+_SOURCE_PATH = re.compile(r'(?:(?<![^\s\["])[^\s\["]*[/\\])?src[/\\](vs\d+\.\w+)')
+
+
 class Snapshot:
     """Use short ASCII source names for older Windows tools, retaining a line map."""
 
@@ -458,12 +463,17 @@ class Snapshot:
         return self.names.get(name.split("/")[-1]) or self.project.path(name)
 
     def display(self, raw):
+        if "src/vs" not in raw and "src\\vs" not in raw:
+            return raw
+
         def subst(m):
             return self.project.rel(self.names[m[1]]) if m[1] in self.names else m[0]
 
-        return re.sub(r'(?:[^\s\["]*[/\\])?src[/\\](vs\d+\.\w+)', subst, raw)
+        return _SOURCE_PATH.sub(subst, raw)
 
     def parse_issue(self, raw, backend):
+        if ":" not in raw:
+            return None
         # Windows drive letters and path spaces are allowed.
         raw = raw.strip()
         severity = re.match(r"^(ERROR|FATAL|WARNING|CRITICAL WARNING):\s*", raw, re.I)

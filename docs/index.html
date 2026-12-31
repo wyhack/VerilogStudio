@@ -6,7 +6,7 @@
   <meta name="description" content="在 Windows 上编辑 Verilog 与 SystemVerilog，运行 Icarus 或 XSim，用游标测量脉宽、定位第一处差异。">
   <meta name="theme-color" content="#0c2525">
   <meta name="color-scheme" content="light">
-  <title>Verilog Studio 2.1.1 · 编辑、仿真与波形调试</title>
+  <title>Verilog Studio 2.2.0 · 编辑、仿真与波形调试</title>
   <link rel="alternate" hreflang="en" href="en.html">
   <link rel="alternate" hreflang="zh-CN" href="index.html">
   <link rel="icon" href="media/logo.svg" type="image/svg+xml">
@@ -32,7 +32,7 @@
 <main id="main">
   <div class="max hero">
     <div class="intro">
-      <div class="meta"><i></i><a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.1" aria-label="查看 Verilog Studio 2.1.1 更新说明">v2.1.1 · 查看更新 ↗</a><span></span>WINDOWS x64</div>
+      <div class="meta"><i></i><a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.2.0" aria-label="查看 Verilog Studio 2.2.0 更新说明">v2.2.0 · 查看更新 ↗</a><span></span>WINDOWS x64</div>
       <h1>写下 RTL，<br><em>看见每一拍。</em></h1>
       <p>从 Verilog 和 SystemVerilog 源码到自检结果，编辑、仿真和波形测量都在同一个窗口。</p>
       <div class="actions"><a class="action" href="#start">从源码运行 <span aria-hidden="true">↓</span></a><a href="https://github.com/wyhack/VerilogStudio/blob/main/README.md">阅读文档 <span aria-hidden="true">↗</span></a></div>
@@ -92,7 +92,7 @@
       <div class="kicker">WINDOWS · PYTHON 3.12</div>
       <h2 id="start-title">运行第一个示例</h2>
       <p>先安装 64 位 Python 3.12 和 Icarus Verilog，将 iverilog 和 vvp 加入 PATH。解压源码，在项目根目录打开 PowerShell。</p>
-      <a class="action" href="https://github.com/wyhack/VerilogStudio/archive/refs/tags/v2.1.1.zip">下载源码 <span>↓</span></a>
+      <a class="action" href="https://github.com/wyhack/VerilogStudio/archive/refs/tags/v2.2.0.zip">下载源码 <span>↓</span></a>
       <a class="guide" href="https://github.com/wyhack/VerilogStudio/blob/main/README.md">Monaco 构建指南 ↗</a>
     </div>
     <div class="quick">
@@ -100,6 +100,7 @@
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe run_studio.py --demo --lang zh</code></pre></div>
       <p>基础源码版使用经典编辑器。进入工程后选择 Icarus，按 F5，检查输出是否包含 <code>TEST_PASS 8 checks</code>。</p>
+      <details class="launch"><summary>构建后怎样启动目录版？</summary><p>在 <code>dist/VerilogStudio</code> 中双击 <code>VerilogStudio.exe</code>。保留同级的 <code>_internal</code> 文件夹，启动时就能直接加载组件。换电脑时请复制整个目录。</p></details>
     </div>
   </section>
 </main>

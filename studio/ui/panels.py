@@ -1,6 +1,9 @@
 """Dockable results: waves, transcript, diagnostics, prior runs and XDC."""
 
 import re
+import time
+from collections import deque
+from threading import Lock
 from pathlib import Path
 
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
@@ -20,7 +23,7 @@ from PyQt5.QtWidgets import (
 
 from ..i18n import tr
 from ..runner import STATUS, history
-from ..storage import atomic_write, read_source
+from ..storage import atomic_write, log_tail
 from ..vcd import format_fs
 from .common import Table, action
 from .diagnostics import ProblemDisplay, can_open
@@ -46,6 +49,54 @@ from .wave import WaveView
 TONES = {"passed": MINT, "checked": MINT, "failed": RED, "stopped": DIM, "timeout": GOLD, "complete": CYAN}
 
 
+CONSOLE_LINES = 6500
+ERROR_LINE = re.compile(r"\b(?:ERROR|FATAL|FAIL|TEST_FAIL)\b|错误|失败", re.I)
+WARNING_LINE = re.compile(r"\bwarning\b|警告|超时", re.I)
+SUCCESS_LINE = re.compile(r"^(?:TEST_PASS|PASS|■)|自检通过")
+
+
+class LogRelay:
+    """Only one queued GUI notification per outstanding burst of runner output."""
+
+    def __init__(self, emit, preview_active=None):
+        self.emit = emit
+        self.preview_active = preview_active
+        self.submitted = 0
+        self.lock = Lock()
+        self.lines = deque(maxlen=CONSOLE_LINES)
+
+    def write(self, line):
+        with self.lock:
+            notify = not self.lines
+            self.lines.append(line)
+            self.submitted += 1
+            checkpoint = self.submitted % 128 == 0
+        if notify:
+            self.emit(("lines", self))
+        # A tight transcript loop can keep reacquiring the interpreter while
+        # Windows delivers a resize. Yield outside the lock on this worker only.
+        if checkpoint and self.preview_active is not None and self.preview_active.is_set():
+            time.sleep(0.0005)
+
+    def take(self):
+        with self.lock:
+            ready = self.lines
+            self.lines = deque(maxlen=CONSOLE_LINES)
+            return ready
+
+
+def line_color(line):
+    if ERROR_LINE.search(line):
+        return RED
+    if WARNING_LINE.search(line):
+        return GOLD
+    if SUCCESS_LINE.search(line):
+        return MINT
+    if line.startswith("▶"):
+        return CYAN
+    return DIM if line.startswith("  $") else TEXT
+
+
 class Console(QPlainTextEdit):
     navigate = pyqtSignal(object)
 
@@ -55,57 +106,85 @@ class Console(QPlainTextEdit):
         self.setReadOnly(True)
         self.setFont(font(14, mono=True))
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.setMaximumBlockCount(6500)
+        self.setMaximumBlockCount(CONSOLE_LINES)
         self.document().setDocumentMargin(11)
         self.project = None
-        self.buffer = []
+        self.buffer = deque(maxlen=CONSOLE_LINES)
+        self.formats = {}
+        for color in (RED, GOLD, MINT, CYAN, DIM, TEXT):
+            fmt = QTextCharFormat()
+            fmt.setForeground(QColor(color))
+            self.formats[color] = fmt
         self.timer = QTimer(self)
-        self.timer.setInterval(50)
+        self.timer.setInterval(25)
         self.timer.timeout.connect(self.flush)
 
     def log(self, line):
-        self.buffer.append(line)
-        if not self.timer.isActive():
+        self.extend((line,))
+
+    def extend(self, lines):
+        self.buffer.extend(lines)
+        if self.buffer and not self.timer.isActive():
             self.timer.start()
 
     def clear(self):
+        self.timer.stop()
         self.buffer.clear()
         super().clear()
+
+    def contents(self):
+        # Explicit copy/save must also include output waiting for the next tick.
+        text = self.toPlainText()
+        if self.buffer:
+            text += ("\n" if text else "") + "\n".join(map(str, self.buffer))
+            text = "\n".join(text.split("\n")[-CONSOLE_LINES:])
+        return text
 
     def flush(self):
         if not self.buffer:
             self.timer.stop()
             return
+        # The resize preview already displays the last complete console frame.
+        # Continue collecting output, but do not reflow hidden text under it.
+        drag = getattr(self.window(), "live_resize", None)
+        if drag is not None and drag.controls is not None:
+            return
         bar = self.verticalScrollBar()
         follow = bar.value() >= bar.maximum() - 3
-        lines = self.buffer[:500]
-        del self.buffer[:500]
         c = QTextCursor(self.document())
         c.movePosition(QTextCursor.End)
         c.beginEditBlock()
-        for raw in lines:
-            line = str(raw)
-            fmt = QTextCharFormat()
-            color = (
-                RED
-                if re.search(r"\b(?:ERROR|FATAL|FAIL|TEST_FAIL)\b|错误|失败", line, re.I)
-                else GOLD
-                if re.search(r"\bwarning\b|警告|超时", line, re.I)
-                else MINT
-                if re.search(r"^(?:TEST_PASS|PASS|■)|自检通过", line)
-                else CYAN
-                if line.startswith("▶")
-                else DIM
-                if line.startswith("  $")
-                else TEXT
-            )
-            fmt.setForeground(QColor(color))
-            if not self.document().isEmpty():
-                c.insertBlock()
-            c.insertText(line, fmt)
-        c.endEditBlock()
+        deadline = time.perf_counter() + 0.004
+        batch = []
+        tone = None
+        size = 0
+        try:
+            # Batch neighboring lines of the same style. Limit both text volume
+            # and iterations so a transcript cannot monopolize the GUI thread.
+            for _ in range(min(256, len(self.buffer))):
+                line = str(self.buffer.popleft())
+                color = line_color(line)
+                if batch and color != tone:
+                    self._append(c, batch, tone)
+                    batch.clear()
+                tone = color
+                batch.append(line)
+                size += len(line)
+                if size >= 32768 or time.perf_counter() >= deadline:
+                    break
+            if batch:
+                self._append(c, batch, tone)
+        finally:
+            c.endEditBlock()
+        if not self.buffer:
+            self.timer.stop()
         if follow:
             bar.setValue(bar.maximum())
+
+    def _append(self, cursor, lines, color):
+        if not self.document().isEmpty():
+            cursor.insertBlock()
+        cursor.insertText("\n".join(lines), self.formats[color])
 
     def mouseDoubleClickEvent(self, e):
         text = self.cursorForPosition(e.pos()).block().text().strip()
@@ -320,7 +399,7 @@ class Results(QFrame, ProblemDisplay):
             tool(
                 "copy",
                 tr("复制输出"),
-                lambda: QApplication.clipboard().setText(self.console.toPlainText()),
+                lambda: QApplication.clipboard().setText(self.console.contents()),
                 size=16,
                 side=26,
             )
@@ -412,7 +491,7 @@ class Results(QFrame, ProblemDisplay):
         )
         if file:
             try:
-                atomic_write(Path(file), self.console.toPlainText().encode("utf-8"))
+                atomic_write(Path(file), self.console.contents().encode("utf-8"))
             except OSError as exc:
                 QMessageBox.warning(self, tr("保存失败"), str(exc))
 
@@ -472,7 +551,7 @@ class Results(QFrame, ProblemDisplay):
         self.set_result(tr("历史 · ") + STATUS[r.status], TONES.get(r.status, DIM))
         try:
             self.console.clear()
-            self.console.setPlainText(read_source(r.log)[-1000000:])
+            self.console.setPlainText(log_tail(r.log, 1_000_000))
             self.console.moveCursor(QTextCursor.End)
         except (OSError, ValueError) as exc:
             self.status.emit(str(exc))

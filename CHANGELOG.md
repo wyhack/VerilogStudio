@@ -1,3 +1,40 @@
+# Verilog Studio 2.2.0
+
+[简体中文](README.md) · [English](README.en.md) · [GPL-3.0-only](LICENSE)
+
+## 简体中文
+
+- Windows 默认生成目录版。在 `dist/VerilogStudio` 下运行 `VerilogStudio.exe`，保留同级的 `_internal`。移动时复制整个文件夹。需要单文件版时可运行 `.\build.ps1 -SingleFile -Destination outputs/single`。
+- 工程打开后，看到「可编辑」即可输入。Monaco 会接续同一份文档。正在用输入法组词时，编辑区会等到输入完成再切换。草稿库在后台打开，首次使用时才加载 AI 助手。
+- 打开查找替换栏或 AI 侧栏也能预览窗口调整。仿真密集输出时，界面分批显示结果。拖动期间暂缓控制台排版，松手后继续显示。原有输出和文件大小限制保持不变。
+- 加快仿真长向量的显示和诊断识别。密集输出遇到边框预览时，接收线程定期让出执行时间，减轻起拖停顿。
+- 多档缩放下，预览使用 Windows 实际客户区的像素尺寸。修复了 125%、150% 和 200% 缩放时，取整差一个像素就使边框预览缓存失效的问题。
+- 实际拖动边框时，程序可将普通优先级的界面线程临时提高一档。停止拖动、取消、失焦或最小化时恢复。已设置其他优先级的线程保持原样。
+- 需要在使用电脑的同时验收目录版时，运行 `python tools/verify_background.py outputs/desktop-220 --full`。脚本在单独的 Windows 桌面运行，无法隔离时会停止。
+- 在 Windows 构建后，按下方命令分别验证窗口拖动、工程窗口出现、实际输入和撤销。每次使用新的输出目录。测试耗时受机器负载、缩放、磁盘和 WebView2 状态影响。[完整验收步骤](MANUAL.md#复核构建)
+
+## English
+
+- Windows builds now default to a folder. Run `VerilogStudio.exe` in `dist/VerilogStudio` with `_internal` beside it. Move the entire folder together. For a single executable, run `.\build.ps1 -SingleFile -Destination outputs/single`.
+- Start typing as soon as **Editable** appears. Monaco takes over the same document after you finish composing text with an input method. Draft storage opens in the background. The AI assistant loads on first use.
+- Resize previews also work with Find and Replace or the AI panel open. Simulation output reaches the console in batches. The console defers layout during a drag and catches up on release. Existing display and file size limits still apply.
+- Long bit vectors avoid repeated source path scans. During a resize preview, the output worker briefly yields between groups of messages so the UI can respond.
+- Border previews use the physical Windows client size. A one-pixel rounding difference at 125%, 150% or 200% scaling no longer prevents reuse of a fresh preview.
+- During live resizing, the UI thread can temporarily run one level above normal. Release, cancellation, loss of activation and minimization restore the previous setting. Custom thread priorities are left alone.
+- Run `python tools/verify_background.py outputs/desktop-220 --full` to check a folder build on a separate Windows desktop. The test stops if desktop isolation is unavailable.
+- After a Windows build, run these checks in new output directories. They exercise border drags, window visibility, actual input and undo. Timing depends on system load, display scaling, storage and the WebView2 runtime.
+
+```powershell
+$exe = 'dist/VerilogStudio/VerilogStudio.exe'
+$sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+python tools/verify_native.py outputs/loop-220 --resize-loop
+python tools/verify_exe_resize.py outputs/edges-220 $exe $sha --all-edges
+python tools/verify_exe_resize.py outputs/start-220 $exe $sha --startup
+python tools/verify_exe_resize.py outputs/input-220 $exe $sha --typing
+```
+
+---
+
 # Verilog Studio 2.1.1
 
 [简体中文使用说明](README.md) · [English guide](README.en.md) · [GPL-3.0-only](LICENSE)

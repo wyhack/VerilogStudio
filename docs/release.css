@@ -110,6 +110,10 @@ h3{margin:15px 0 10px;font-size:clamp(21px,1.7vw,29px);letter-spacing:-.035em;li
 .start .action{margin:25px 20px 0 0}
 .guide{display:inline-block;margin-top:16px}
 .quick{min-width:0}
+.launch{margin-top:18px;border-top:1px solid var(--rule);padding-top:13px;font-size:14px;overflow-wrap:anywhere}
+.launch summary{cursor:pointer;font-weight:600;color:var(--teal)}
+.launch[open] summary{color:var(--ink)}
+.launch[open] p{margin-top:8px}
 .term{background:#0a2125;color:#eafff8;font-size:clamp(13px,1vw,16px);border-radius:10px}
 .term>div{padding:13px 20px;border-bottom:1px solid #294c50;font-size:14px;color:#c1d5d5}
 .term button{color:var(--mint)}

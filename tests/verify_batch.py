@@ -64,7 +64,10 @@ endmodule
     if args.xsim:
         report["xsim_timeout"] = args.xsim_timeout
     if args.exe:
+        from tools.runtime_manifest import runtime_id
+
         report["exe_sha256"] = digest(args.exe.read_bytes())
+        report["runtime_sha256"] = runtime_id(args.exe)
     path = output / "batch-results.json"
 
     def run(name, location, opts, status, code):
@@ -243,6 +246,7 @@ endmodule
         assert "多份 glbl" in Path(problem["log"]).read_text(encoding="utf-8")
     if args.exe:
         assert report["exe_sha256"] == digest(args.exe.read_bytes())
+        assert report["runtime_sha256"] == runtime_id(args.exe)
     assert before == demo()
     assert list(design.iterdir()) == [case] and case.read_bytes() == case_bytes
     report.update(no_source_changes=True, ok=True)

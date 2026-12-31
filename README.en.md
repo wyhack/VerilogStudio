@@ -4,7 +4,7 @@
 <h1 align="center">Verilog Studio</h1>
 <p align="center"><strong>Keep your RTL, testbench and waveforms in one window.</strong></p>
 <p align="center">
-  <strong><a href="https://wyhack.github.io/VerilogStudio/en.html#scope">Measure the 10 ns carry pulse online</a></strong> · <a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.1.1">Get the v2.1.1 source</a>
+  <strong><a href="https://wyhack.github.io/VerilogStudio/en.html#scope">Measure the 10 ns carry pulse online</a></strong> · <a href="https://github.com/wyhack/VerilogStudio/releases/tag/v2.2.0">Get the v2.2.0 source</a>
 </p>
 <p align="center">
   <a href="README.md">简体中文</a> · English　|　<a href="assets/guide.en.md">User guide</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="LICENSE">GPL-3.0-only</a>
@@ -12,9 +12,9 @@
 
 ![Verilog Studio showing the pulse counter with two cursors measuring a 10 ns carry pulse](docs/media/workspace-en.png)
 
-**Verilog Studio 2.1.1** is a Windows x64 workbench for Verilog and SystemVerilog. Run a local self-check with Icarus or simulate a mixed-language design with Vivado XSim. Jump from a diagnostic to its source or from a failing test to the corresponding waveform. Editing, simulation and measurement work offline.
+**Verilog Studio 2.2.0** is a Windows x64 workbench for Verilog and SystemVerilog. Run a local self-check with Icarus or simulate a mixed-language design with Vivado XSim. Jump from a diagnostic to its source or from a failing test to the corresponding waveform. Editing, simulation and measurement work offline.
 
-**In this release**, resizing the window takes less work with split editors and dense waveforms open. The initial window leaves room for the title bar and taskbar. Monaco text now scales with the rest of the workbench. Switching files reuses completion data while the project index is unchanged. [See changes and verification steps](CHANGELOG.md)
+**New in 2.2.0**　The default Windows build loads its runtime directly from a folder. Start typing as soon as the status bar says **Editable**. Monaco keeps your edits and cursor position when ready. The AI assistant loads on first use. The editor and waveform previews stay in place during a resize with Find or the assistant open. [Changes and verification steps](CHANGELOG.md)
 
 [Split editor](docs/media/split-en.png) · [AI request preview](docs/media/assistant-en.png) · [Example projects](examples) · [Interactive release page source](docs/en.html)
 
@@ -81,7 +81,9 @@ python tools/prepare_editor.py
 .\build.ps1
 ```
 
-The build verifies the locked editor dependencies, bundles Monaco locally, compiles native components and checks both Windows layouts. For everyday use, launch `dist/VerilogStudio/VerilogStudio.exe` with its adjacent `_internal` directory intact. The single-file build is `dist/VerilogStudio.exe`. The classic editor remains available without WebView2. The workbench embeds [Monaco Editor](https://github.com/microsoft/monaco-editor). It does not include a VS Code extension host.
+Run `dist/VerilogStudio/VerilogStudio.exe`. Keep the adjacent `_internal` folder. Close the app before moving or replacing the entire directory. To launch it from your desktop, create a shortcut to the EXE. For an optional single-file build, run `.\build.ps1 -SingleFile -Destination outputs/single`.
+
+The build checks the pinned editor dependencies and compiles [Monaco Editor](https://github.com/microsoft/monaco-editor) assets and native modules locally. The classic editor remains available without WebView2. The workbench does not include a VS Code extension host.
 
 ## Test and contribute
 
@@ -90,6 +92,8 @@ python tools/verify_local.py outputs/check-source.log
 python tools/verify_local.py outputs/check-native.log --native
 ```
 
-The second command requires a completed local build. For an interactive Windows check, run `python tools/verify_native.py outputs/workbench-en --workbench en`. Use a second folder and `--workbench zh` for Chinese. Only simulate trusted projects. Include a small reproducer, expected behavior and test steps when proposing a change. For UI changes, update the translations and check both languages.
+The second command requires a completed local build. To keep working during UI tests, run `python tools/verify_background.py outputs/desktop-220 --full` after building the Windows folder version. This checks input, undo, resizing and both workbench languages on a separate desktop. The check stops if Windows cannot isolate the test windows. Pick a new output directory each time.
+
+For an interactive Windows check, run `python tools/verify_native.py outputs/workbench-en --workbench en`. Use a second folder and `--workbench zh` for Chinese. Only simulate trusted projects. Include a small reproducer, expected behavior and test steps when proposing a change. For UI changes, update the translations and check both languages.
 
 Original project code is licensed under [GPL-3.0-only](LICENSE). See [third-party notices](THIRD_PARTY.md) for the licenses of individual components. The repository ships source and build instructions. It excludes personal settings, prebuilt Windows packages and Vivado.

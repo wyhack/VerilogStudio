@@ -17,6 +17,7 @@ from studio import VERSION
 from studio.examples import DEMO_INPUTS
 from studio.storage import atomic_write, file_digest
 from tools.audit_native import audit
+from tools.runtime_manifest import identity, verified_runtime
 
 NOTICES = ("Icarus", "nanobind", "pyinstaller", "PyQt5_sip", "PyQt5-Qt5", "pyslang", "Python")
 EXTRAS = ("first-failure", "diagnostic", "regression", "audit", "xsim-settings", "workspace", "handshake-ok")
@@ -45,7 +46,7 @@ def pack(target, base, items):
     print(target.name, len(items), target.stat().st_size)
 
 
-def resize_proof(folder, loop, standalone, build, sha):
+def resize_proof(folder, loop, standalone, build, sha, runtime_sha):
     """Include optional matched Windows resize evidence for this exact build."""
     if not any((folder, loop, standalone)):
         return {}
@@ -60,7 +61,8 @@ def resize_proof(folder, loop, standalone, build, sha):
     }
     if any(r.get("build") != expected or not r.get("ok") for r in (resize, modal)):
         raise ValueError("Resize checks are incomplete or use a different native build")
-    if not frozen.get("ok") or frozen.get("exe_sha256") != sha or frozen.get("exit_code") != 0:
+    if (not frozen.get("ok") or frozen.get("exe_sha256") != sha or frozen.get("exit_code") != 0
+            or frozen.get("runtime_sha256") != runtime_sha):
         raise ValueError("Repeat the resize check on the release EXE")
     assert resize["input_after_resize"] and resize["recovery"]["hidden_undo_kept_original"]
     scenarios = resize["scenarios"]
@@ -68,6 +70,8 @@ def resize_proof(folder, loop, standalone, build, sha):
     assert all(0 < s["preview_steps"] <= s["steps"] for n,s in scenarios.items() if n != "programmatic")
     assert [s["name"] for s in modal["runs"]] == ["single", "split", "dense"]
     assert all(s["frames"] == s["accepted"] > 0 for s in modal["runs"])
+    assert [g["name"] for g in modal["panels"]] == ["find_replace", "assistant"]
+    assert all(s["frames"] == s["accepted"] > 0 for s in modal["panels"])
     assert modal["activation"] == ["before_size", "pending_frame"]
     assert len(modal["bursts"]) == 1
     burst = modal["bursts"][0]
@@ -80,6 +84,7 @@ def resize_proof(folder, loop, standalone, build, sha):
         "native_steps": sum(s["steps"] for s in scenarios.values()),
         "recovery_checks": sorted(resize["recovery"]),
         "nested_window_updates": sum(x["frames"] for x in modal["runs"]),
+        "extra_panel_updates": sum(x["frames"] for x in modal["panels"]),
         "burst_steps": burst["changes"],
         "burst_targets": burst["targets"],
         "activation_checks": modal["activation"],
@@ -99,7 +104,9 @@ def main():
     parser.add_argument("compiled", type=Path, help="Successful native module test log")
     parser.add_argument("editor", type=Path, help="Native editor exercise report")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist", help="Directory containing the tested builds")
-    parser.add_argument("--directory", action="store_true", help="Also pack the matching audited directory build")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--directory", action="store_true", help="Use the collected directory build (default)")
+    mode.add_argument("--single-file", action="store_true", help="Use an independently tested one-file build")
     parser.add_argument("--resize", type=Path, help="Optional native resize.json, paired with both other resize checks")
     parser.add_argument("--resize-loop", type=Path, help="Nested resize loop modal.json")
     parser.add_argument("--exe-resize", type=Path, help="Frozen EXE exe_resize.json")
@@ -107,7 +114,11 @@ def main():
     dist = args.dist.resolve(strict=True)
     if dist == ROOT or not dist.is_relative_to(ROOT):
         raise ValueError("Choose a release directory below the project root")
-    exe = dist / "VerilogStudio.exe"
+    directory = not args.single_file
+    binary_dir = dist / "VerilogStudio" if directory else dist
+    exe = binary_dir / "VerilogStudio.exe"
+    if binary_dir.is_symlink() or binary_dir.is_junction() or exe.is_symlink():
+        raise ValueError("Unexpected linked build")
     gui = json.loads((args.gui / "verify.json").read_text(encoding="utf-8-sig"))
     cli = json.loads((args.cli / "batch-results.json").read_text(encoding="utf-8-sig"))
     log = args.unittest.read_text(encoding="utf-8-sig")
@@ -171,9 +182,13 @@ def main():
     assert (args.gui / "verify.json").stat().st_mtime >= exe.stat().st_mtime
     assert (args.cli / "batch-results.json").stat().st_mtime >= exe.stat().st_mtime
     sha = file_digest(exe)
-    inspection = audit(exe)
+    runtime = verified_runtime(exe) if directory else {}
+    runtime_sha = identity(runtime) if runtime else ""
+    if gui.get("runtime_sha256") != runtime_sha or cli.get("runtime_sha256") != runtime_sha:
+        raise ValueError("Re-run the GUI and batch checks against this exact collected build")
+    inspection = audit(exe, directory=directory)
     assert gui["exe_sha256"] == cli["exe_sha256"] == sha == inspection["sha256"]
-    sizing = resize_proof(args.resize, args.resize_loop, args.exe_resize, exercised, sha)
+    sizing = resize_proof(args.resize, args.resize_loop, args.exe_resize, exercised, sha, runtime_sha)
     guide = read_file("assets/guide.md")
     atomic_write(dist / "快速开始.md", guide)
     guide_en = read_file("assets/guide.en.md")
@@ -200,6 +215,9 @@ def main():
         "version": VERSION,
         "exe_sha256": sha,
         "exe_bytes": exe.stat().st_size,
+        "layout": "directory" if directory else "single",
+        "runtime": runtime,
+        "runtime_sha256": runtime_sha,
         "unit_tests": int(checks[1]),
         "unit_seconds": float(checks[2]),
         "native_tests": int(compiled[1]),
@@ -262,22 +280,20 @@ def main():
     portable["README.en.md"] = guide_en
     portable["README.md"] = (
         readme.partition("### 开发者构建")[0]
-        .replace("在本工作区双击 `dist/VerilogStudio/VerilogStudio.exe` 启动快速版，或双击 `dist/VerilogStudio.exe` 启动单文件版。", "完整解压后双击 `VerilogStudio.exe`。可从视图菜单切换语言，英文指南见 [README.en.md](README.en.md)。")
+        .replace("dist/VerilogStudio/VerilogStudio.exe", "VerilogStudio.exe")
         .replace("dist/VerilogStudio.exe", "VerilogStudio.exe")
         .replace("dist\\VerilogStudio.exe", "VerilogStudio.exe")
-        .replace("在本工作区双击", "在解压目录双击")
     ).encode("utf-8")
-    for n in (portable,):
-        for fn in ("README.md", "README.en.md", "THIRD_PARTY.md"):
-            for link in re.findall(r"\]\(([^)]*)\)", n[fn].decode("utf-8")):
-                if "://" in link or link.startswith("#"):
-                    continue
-                if link not in n and not any(item.startswith(link + "/") for item in n):
-                    raise ValueError(f"Broken link {fn} -> {link}")
+    for fn in ("README.md", "README.en.md", "THIRD_PARTY.md"):
+        for link in re.findall(r"\]\(([^)]*)\)", portable[fn].decode("utf-8")):
+            if "://" in link or link.startswith("#"):
+                continue
+            if link not in portable and not any(item.startswith(link + "/") for item in portable):
+                raise ValueError(f"Broken link {fn} -> {link}")
     base = "VerilogStudio-" + VERSION
     employee = dist / "员工版"
     employee.mkdir(exist_ok=True)
-    package = employee / (base + "-win64.zip")
+    package = employee / (base + ("-win64.zip" if directory else "-win64-single.zip"))
     for rel in portable:
         if Path(rel).suffix.lower() in {
             ".py",
@@ -294,40 +310,15 @@ def main():
             ".zip",
         }:
             raise ValueError("Unexpected internal file: " + rel)
+    for rel, expected in runtime.items():
+        data = read_file((binary_dir / rel).relative_to(ROOT))
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError("Runtime changed during packaging")
+        portable[rel] = data
+    if hashlib.sha256(portable["VerilogStudio.exe"]).hexdigest() != sha:
+        raise ValueError("Launcher changed during packaging")
     pack(package, "VerilogStudio", portable)
     releases = [exe, package]
-    if args.directory:
-        folder = dist / "VerilogStudio"
-        fast = folder / "VerilogStudio.exe"
-        if folder.is_symlink() or folder.is_junction() or fast.is_symlink():
-            raise ValueError("Unexpected link in build")
-        payload = audit(fast, directory=True)
-        fast_data = dict(portable)
-        fast_data["VerilogStudio.exe"] = fast.read_bytes()
-        runtime = folder / "_internal"
-        runtime_manifest = {}
-        # Only collect runtime files. Do not include anything installed beside the program.
-        for entry in sorted(runtime.rglob("*")):
-            if entry.is_file():
-                rel = entry.relative_to(folder).as_posix()
-                data = read_file(entry.relative_to(ROOT))
-                fast_data[rel] = data
-                runtime_manifest[rel] = hashlib.sha256(data).hexdigest()
-        archive = employee / (base + "-win64-fast.zip")
-        runtime_proof = {
-            "version": VERSION,
-            "exe_sha256": payload["sha256"],
-            "exe_bytes": fast.stat().st_size,
-            "payload": payload,
-            "runtime": runtime_manifest,
-            "single_file_test_reference": sha,
-            "live_ai_calls": False,
-        }
-        fast_data["verification.json"] = (json.dumps(runtime_proof, indent=2) + "\n").encode()
-        assert json.loads(fast_data["verification.json"]) == runtime_proof
-        atomic_write(dist / "verification-fast.json", fast_data["verification.json"])
-        pack(archive, "VerilogStudio", fast_data)
-        releases.extend([fast, archive])
     sums = "".join(f"{file_digest(f)}  {f.relative_to(dist).as_posix()}\n" for f in releases)
     assert len(sums.splitlines()) == len(releases)
     atomic_write(dist / "SHA256SUMS.txt", sums.encode("utf-8"))

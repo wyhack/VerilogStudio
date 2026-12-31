@@ -160,6 +160,29 @@ def read_source(path: Path) -> str:
     return decode(path.read_bytes())[0].replace("\r\n", "\n").replace("\r", "\n")
 
 
+def log_tail(path: Path, limit: int) -> str:
+    """Read the end of a UTF-8 simulation transcript without copying the whole run."""
+    if limit <= 0:
+        return ""
+    with path.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        start = max(0, size - (limit + 1) * 4)
+        stream.seek(start)
+        raw = stream.read()
+    if not start:
+        return decode(raw)[0].replace("\r\n", "\n").replace("\r", "\n")[-limit:]
+    # A seek can land inside a UTF-8 character. The extra complete character
+    # in the read budget covers this and a CRLF split at the boundary.
+    offset = 0
+    while offset < min(len(raw), 3) and raw[offset] & 0xC0 == 0x80:
+        offset += 1
+    try:
+        text = raw[offset:].decode("utf-8")
+    except UnicodeDecodeError:
+        return read_source(path)[-limit:]
+    return text.replace("\r\n", "\n").replace("\r", "\n")[-limit:]
+
+
 _EOLS = ("\n", "\r\n", "\r")
 
 

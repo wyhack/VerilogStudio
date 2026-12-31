@@ -118,7 +118,7 @@ def run(output, build, *, reference_client=None):
     def save():
         (out / "modal.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
 
-    def exercise(label, views):
+    def exercise(label, views, category="runs"):
         QTest.qWait(280)
         origin = driver.rect()
         client = [w.width(), w.height()]
@@ -130,16 +130,23 @@ def run(output, build, *, reference_client=None):
         step_x = max(0, min(18, int((client[0] - low_w - 3) * report["dpi"] / 10)))
         step_y = max(0, min(10, int((client[1] - low_h - 3) * report["dpi"] / 10)))
         assert max(step_x, step_y) >= report["dpi"], "Insufficient room for distinct sizes"
+        assert w.isVisible() and not w.isMinimized() and not w.isMaximized(), "Window not resizable"
         expected = [snapshot(v)["text"] for v in views]
         group = {"name": label, "accepted": 0, "frames": 0, "max_ms": 0,
                  "client": client, "step_pixels": [step_x, step_y]}
-        report["runs"].append(group)
+        report.setdefault(category, []).append(group)
+        group["starts"] = dict(visible=w.isVisible(), minimized=w.isMinimized(),
+                               maximized=w.isMaximized(), web=all(v.live() for v in views))
+        if category == "hover":
+            driver.send(driver.window, 0x00A0, 17, 0)  # Bottom-right non-client hover.
+            QTest.qWait(100)
         start_cpu = _times()
+        first = time.perf_counter()
         driver.send(driver.window, 0x231, 0, 0)
         try:
             times = []
             for i in list(range(1, 11)) + list(range(9, -1, -1)):
-                begin = time.perf_counter()
+                begin = time.perf_counter() if times else first
                 before = len(draws)
                 driver.step(origin, step_x * i, step_y * i, 8)
                 # No QTest, QApplication.processEvents or Python/Qt event loop here.
@@ -151,11 +158,20 @@ def run(output, build, *, reference_client=None):
                 group["max_ms"] = max(group["max_ms"], round(elapsed, 3))
                 times.append(elapsed)
                 if len(draws) == before:
-                    print("missing", label, i, w.size(), w.updatesEnabled(), flush=True)
+                    group["missing"] = dict(size=[w.width(), w.height()], minimized=w.isMinimized(),
+                                            armed=w.live_resize.armed, visible=w.isVisible(),
+                                            enabled=w.updatesEnabled(), web=all(v.live() for v in views))
+                    print("missing", label, i, group["missing"], flush=True)
                     save()
                     raise AssertionError("Preview did not advance inside Win32 nested loop")
                 assert draws[-1] == (w.width(), w.height())
                 driver.compare_rects(w, views)
+            hint = getattr(w.live_resize, "priority", None)
+            group["priority_hint"] = bool(hint and hint.active)
+            group["hover_hit"] = bool(getattr(w.live_resize.controls, "hover_hit", False))
+            group["first_ms"] = round(times[0], 3)
+            group["over_50ms"] = sum(d > 50 for d in times)
+            group["bulk"] = bool(getattr(w.live_resize.controls, "bulk", False))
             group["ms"] = stats(times)
             group["samples_ms"] = [round(v, 3) for v in times]
             end_cpu = _times()
@@ -167,6 +183,8 @@ def run(output, build, *, reference_client=None):
         QTest.qWait(300)
         assert w.updatesEnabled() and not w.live_resize.armed
         assert w.live_resize.controls is None
+        if hint:
+            assert not hint.active
         for v, old in zip(views, expected):
             s = snapshot(v)
             assert s["text"] == old == v.current().toPlainText()
@@ -275,11 +293,34 @@ def run(output, build, *, reference_client=None):
 
     try:
         wait(lambda: w.project and a.live() and c.trace, 60)
+        # Windows may pass a minimized startup state to the first top-level
+        # window. Establish a normal client once before taking any samples.
+        report["initially_minimized"] = w.isMinimized()
+        if w.isMinimized():
+            w.showNormal()
+            wait(lambda: not w.isMinimized() and a.live() and a.page.isVisible(), 15)
+            QTest.qWait(350)
         if reference_client:
             w.resize(*reference_client)
             QTest.qWait(350)
         driver = Edges(w)
         exercise("single", (a,))
+        if not reference_client:
+            exercise("border_hover", (a,), "hover")
+            w.find_bar.present(True)
+            w.find_bar.query.setText("pulse")
+            w.find_bar.repl.setText("backup")
+            wait(lambda: w.find_bar.isVisible() and a.live(), 15)
+            exercise("find_replace", (a,), "panels")
+            assert w.find_bar.query.text() == "pulse" and w.find_bar.repl.text() == "backup"
+            w.find_bar.dismiss()
+            w.toggle_ai(True)
+            w.ai.question.setPlainText("Local resize fixture")
+            wait(lambda: w.ai.isVisible() and a.live(), 15)
+            exercise("assistant", (a,), "panels")
+            assert w.ai.question.toPlainText() == "Local resize fixture" and w.ai.job is None
+            w.toggle_ai(False)
+            wait(lambda: not w.ai.isVisible() and a.live(), 15)
         twin = w.split_current()
         wait(lambda: b.live() and b.current() is twin, 50)
         exercise("split", (a, b))

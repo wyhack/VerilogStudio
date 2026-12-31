@@ -23,12 +23,12 @@ from ..project import VHDL, natural
 from ..runner import STATUS, Tools, tool_environment
 from ..semantic import analyze
 from ..simulate import Run
-from ..storage import atomic_write, read_source
+from ..storage import atomic_write, log_tail, read_source
 from .audit import AuditDialog
 from .common import Job
 from .dependencies import DependencyDialog
 from .dialogs import Paths, Picker
-from .panels import TONES
+from .panels import TONES, LogRelay
 from .snapshot import SnapshotDialog
 from .theme import CYAN, DIM, GOLD, MINT, RED, icon
 
@@ -362,14 +362,17 @@ class WorkActions:
         self.pending_close = False
         plan = [("Icarus", targets[0]), ("XSim", targets[0])] if dual else [(engine, t) for t in targets]
 
+        preview_active = self.live_resize.preview_active
+
         def worker(emit, cancel):
+            output = LogRelay(emit, preview_active)
             runs = []
             for k, (backend, top) in enumerate(plan):
                 if cancel.is_set():
                     break
                 if len(plan) > 1:
                     label = tr("交叉验证") if dual else tr("回归")
-                    emit(("log", f"\n▶ {label} {k + 1} / {len(plan)}"))
+                    output.write(f"\n▶ {label} {k + 1} / {len(plan)}")
                 config = deepcopy(snap)
                 config.options.backend = backend
                 config.options.top = top
@@ -380,10 +383,10 @@ class WorkActions:
 
                             def progress(msg):
                                 emit(("stage", msg))
-                                emit(("log", msg))
+                                output.write(msg)
 
                             config, binding = inputs.bind(config, tools, cancel.is_set, progress)
-                            emit(("log", binding.summary()))
+                            output.write(binding.summary())
                     except InterruptedError:
                         break
                 run = Run(
@@ -392,7 +395,7 @@ class WorkActions:
                     checking,
                     tools,
                     cancel,
-                    lambda line: emit(("log", line)),
+                    output.write,
                     lambda step, name=top, b=backend: emit(("stage", f"{b}  ·  {name}  ·  {step}")),
                 )
                 result = run.start()
@@ -408,13 +411,13 @@ class WorkActions:
                 except InterruptedError:
                     report = None
                 except OSError as exc:
-                    emit(("log", tr("保存交叉验证报告失败  {0}", exc)))
+                    output.write(tr("保存交叉验证报告失败  {0}", exc))
             return runs, report
 
         def update(data):
             kind, value = data
-            if kind == "log":
-                self.results.console.log(value)
+            if kind == "lines":
+                self.results.console.extend(value.take())
             elif kind == "stage":
                 self.results.set_result(value, CYAN)
                 self.say(value)
@@ -466,9 +469,9 @@ class WorkActions:
             r = runs[-1]
             self.results.last = r
             try:
-                self.last_log_text = read_source(r.log)[-10000:]
+                self.last_log_text = log_tail(r.log, 10_000)
             except (OSError, ValueError):
-                self.last_log_text = self.results.console.toPlainText()[-10000:]
+                self.last_log_text = self.results.console.contents()[-10000:]
             if r.wave and not dual:
                 self.results.wave.load(r.wave, r.top, reuse=True)
             if dual:
@@ -781,5 +784,5 @@ class WorkActions:
 
     def log_context(self):
         if self.results.last and self.results.last.log.is_file():
-            return read_source(self.results.last.log)[-9000:]
+            return log_tail(self.results.last.log, 9000)
         return self.last_log_text

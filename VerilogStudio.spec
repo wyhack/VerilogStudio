@@ -84,7 +84,7 @@ settings = dict(
     version=str(root/"version_info.txt"),
 )
 # The directory build loads the same native components directly on launch.
-flavour = os.environ.get("VERILOG_STUDIO_BUILD", "both")
+flavour = os.environ.get("VERILOG_STUDIO_BUILD", "directory")
 if flavour not in ("both", "single", "directory"):
     raise ValueError("Unknown Verilog Studio build configuration")
 if flavour in ("both", "single"):
@@ -92,3 +92,6 @@ if flavour in ("both", "single"):
 if flavour in ("both", "directory"):
     fast = EXE(pyz, a.scripts, [], exclude_binaries=True, name="VerilogStudio", **settings)
     distribution = COLLECT(fast, a.binaries, a.datas, strip=False, upx=False, name="VerilogStudio")
+    sys.path.insert(0, str(root))
+    from tools.runtime_manifest import record_build
+    record_build(Path(distribution.name), distribution.toc)

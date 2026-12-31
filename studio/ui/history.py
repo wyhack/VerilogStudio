@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from concurrent.futures import ThreadPoolExecutor
-from copy import copy
+from copy import copy, deepcopy
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -318,15 +318,39 @@ class VersionDialog(QDialog):
             super().accept()
 
 
+def _open_history():
+    """Build the local store and claim this session before it can write a draft."""
+    owner = uuid4().hex
+    history = History(owner)
+    try:
+        lock = QLockFile(str(history.home / (owner + ".lock")))
+        lock.setStaleLockTime(0)
+        if not lock.tryLock(0):
+            raise OSError(tr("无法取得草稿会话锁。"))
+        return history, lock
+    except Exception:
+        history.close()
+        raise
+
+
 class HistoryActions:
     def init_history(self):
-        self.history = None
+        self._history = None
         self.lock = None
         self.history_error = ""
         self.keep_history = self.state.get("keep_history", True)
         self.keep_drafts = self.state.get("keep_drafts", True)
         self.pending_drafts = set()
         self.history_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vs-draft")
+        self.history_open = self.history_pool.submit(_open_history)
+        self.history_check = QTimer(self)
+        self.history_check.setInterval(65)
+        self.history_check.timeout.connect(self.check_history)
+        self.recent_task = None
+        self.recent_pending = False
+        self.recent_check = QTimer(self)
+        self.recent_check.setInterval(125)
+        self.recent_check.timeout.connect(self.recent_finished)
         self.draft_task = None
         self.draft_check = QTimer(self)
         self.draft_check.timeout.connect(self.draft_finished)
@@ -336,16 +360,59 @@ class HistoryActions:
         self.force_timer = QTimer(self)
         self.force_timer.setSingleShot(True)
         self.force_timer.timeout.connect(lambda: self.sync_drafts(False))
+
+    def check_history(self, wait=False):
+        # The editor can accept input while the database and lock are opening.
+        # Explicit save, recovery and teardown join that same operation.
+        task = self.history_open
+        if task is None:
+            return
+        if not wait and not task.done():
+            self.recovery_badge.hide()
+            if not self.history_check.isActive():
+                self.history_check.start()
+            return
+        self.history_check.stop()
+        self.history_open = None
         try:
-            owner = uuid4().hex
-            h = History(owner)
-            lock = QLockFile(str(h.home / (owner + ".lock")))
-            lock.setStaleLockTime(0)
-            if not lock.tryLock(0):
-                raise OSError(tr("无法取得草稿会话锁。"))
-            self.lock, self.history = lock, h
+            self._history, self.lock = task.result()
         except HISTORY_ERRORS as exc:
             self.history_error = str(exc)
+        self.update_recovery()
+
+    @property
+    def history(self):
+        if self.history_open is not None:
+            self.check_history(wait=True)
+        return self._history
+
+    def queue_recent(self):
+        # File replacement and disk flush can block for seconds on a busy disk.
+        # The worker receives only plain data. Keep at most one newer request.
+        if self.recent_task is not None:
+            self.recent_pending = True
+            return
+        self.recent_task = self.history_pool.submit(save_json, self.state_path, deepcopy(self.state))
+        self.recent_check.start()
+
+    def recent_finished(self, wait=False):
+        task = self.recent_task
+        if task is None or (not wait and not task.done()):
+            return
+        self.recent_check.stop()
+        self.recent_task = None
+        try:
+            task.result()
+        except OSError as exc:
+            self.results.console.log(tr("记录最近工程失败  ") + str(exc))
+        pending, self.recent_pending = self.recent_pending, False
+        if pending and not wait:
+            self.queue_recent()
+
+    def save_session(self):
+        # Preferences and shutdown must win over every older background write.
+        self.recent_finished(wait=True)
+        save_json(self.state_path, self.state)
 
     def recoverable(self):
         found = {}
@@ -380,7 +447,7 @@ class HistoryActions:
         self.recovery_badge.show()
 
     def queue_draft(self, ed):
-        if self.history and self.keep_drafts and self.project and self.group_of(ed):
+        if (self.history_open is not None or self._history) and self.keep_drafts and self.project and self.group_of(ed):
             self.pending_drafts.add(ed.path)
             self.draft_timer.start(1200)
             if not self.force_timer.isActive():
@@ -410,9 +477,14 @@ class HistoryActions:
         if self.draft_task:
             self.force_timer.start(300)
             return
-        if not self.history or not self.keep_drafts or not self.pending_drafts:
+        if not self.keep_drafts or not self.pending_drafts:
+            return
+        if not wait and self.history_open is not None and not self.history_open.done():
+            self.force_timer.start(300)
             return
         h = self.history
+        if not h:
+            return
         location = self.project.location
         snapshots = []
         for e in self.all_editors():
@@ -538,7 +610,7 @@ class HistoryActions:
             self.keep_drafts, self.keep_history = drafts.isChecked(), saved.isChecked()
             self.state.update(keep_drafts=self.keep_drafts, keep_history=self.keep_history)
             try:
-                save_json(self.state_path, self.state)
+                self.save_session()
             except OSError as exc:
                 self.warn(str(exc))
             if not self.keep_drafts:

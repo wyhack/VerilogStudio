@@ -19,14 +19,13 @@ from ..i18n import tr
 from ..project import HEADERS, RTL, Project
 from ..review import Proposal
 from ..storage import ChangedOnDisk, Document, app_home, atomic_write
-from .assistant import ReviewPatch
 from .common import Job
 from .dialogs import ListPreview, Picker, Preview, Settings
 from .editor import Editor
 from .theme import DIM
 
 
-def example_directory(fresh=False, mixed=False, *, stream=False, bridge=False, variants=False):
+def plan_example(fresh=False, mixed=False, *, stream=False, bridge=False, variants=False):
     from ..examples import EXAMPLES
 
     name = (
@@ -43,7 +42,10 @@ def example_directory(fresh=False, mixed=False, *, stream=False, bridge=False, v
     target = app_home() / "examples" / name
     if fresh:
         target = target.parent / ("example_" + uuid4().hex[:6]) / name
-    if not target.is_dir():
+
+    def prepare():
+        if target.is_dir():
+            return
         src = ROOT / "examples" / name
         target.mkdir(parents=True, exist_ok=True)
         for rel in EXAMPLES[name]:
@@ -51,6 +53,13 @@ def example_directory(fresh=False, mixed=False, *, stream=False, bridge=False, v
             dest.parent.mkdir(parents=True, exist_ok=True)
             if not dest.exists():
                 shutil.copyfile(src / rel, dest)
+
+    return target, prepare
+
+
+def example_directory(fresh=False, mixed=False, *, stream=False, bridge=False, variants=False):
+    target, prepare = plan_example(fresh, mixed, stream=stream, bridge=bridge, variants=variants)
+    prepare()
     return target
 
 
@@ -148,14 +157,15 @@ class FileActions:
         if add and self.persist_config():
             self.refresh_tree()
 
-    def open_project(self, location, refresh=False, *, preview_list=False, after=None):
+    def open_project(self, location, refresh=False, *, preview_list=False, after=None, _prepare=None):
         if self.running:
             self.say(tr("请等待当前仿真结束或先停止。"))
             return
+        self.initial_open.stop()
         if self.loading:
             self.loading.cancel()
         location = Path(location).resolve()
-        if not location.exists():
+        if _prepare is None and not location.exists():
             self.warn(tr("路径不存在\n{0}", location))
             return
         if not refresh and not self.safe_to_leave():
@@ -165,6 +175,8 @@ class FileActions:
         self.say(tr("正在读取工程与模块…"))
 
         def work(emit, stop):
+            if _prepare:
+                _prepare()
             p = Project.open(location)
             return p, Index(p).scan(stop.is_set)
 
@@ -204,9 +216,11 @@ class FileActions:
             if self.scan_job:
                 self.scan_job.cancel()
                 self.scan_job = None
-            self.ai.reset()
+            if self._assistant is not None:
+                self._assistant.reset()
             self.find_bar.dismiss()
-            self.discard_draft()
+            if self.project is not None:
+                self.discard_draft()
             self.clear_tabs()
             self.undo_group = None
             self.project, self.index = p, idx
@@ -232,14 +246,12 @@ class FileActions:
             self.show_side(0)
             key = str(p.location)
             recents = self.state.get("recent", [])
-            self.state["recent"] = ([key] + [q for q in recents if q != key])[:10]
+            updated = ([key] + [q for q in recents if q != key])[:10]
+            changed = self.state.get("last") != key or updated != recents
+            self.state["recent"] = updated
             self.state["last"] = key
-            try:
-                from ..storage import save_json
-
-                save_json(self.state_path, self.state)
-            except OSError as exc:
-                self.results.console.log(tr("记录最近工程失败  ") + str(exc))
+            if changed:
+                self.queue_recent()
             self.update_recent()
             state = self.state.get("sessions", {}).get(key, {})
             opened = self.restore_groups(state)
@@ -793,6 +805,8 @@ class FileActions:
         if change.before == change.after:
             self.say(tr("当前例化已符合排版规则。"))
             return
+        from .assistant import ReviewPatch
+
         dlg = ReviewPatch(self, change.before, change.after, ed.path.name, verified=change.count)
         if dlg.exec_():
             if sip.isdeleted(ed) or ed is not self.current() or original != ed.toPlainText():

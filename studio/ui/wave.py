@@ -320,7 +320,15 @@ class Canvas(QAbstractScrollArea, PlotRows, MarkerRows):
         old_hits = self.mark_hits
         try:
             p.setClipRect(0, 0, w, self.header, Qt.IntersectClip)
-            self._scale(p, w, h, sx, self.header, step)
+            # The grid is already part of the resampled trace. Its labels
+            # and the cursor flags are the only things that need new glyphs.
+            # A flag at the very left can extend into the name column.
+            # Redraw that area too if the old flag or a bookmark overlaps it.
+            redraw = sx != old_x or self.header > 27 or any(
+                cursor is not None and 0 <= (cursor - self.left) * old_area <= 8 * self.span
+                for cursor in (self.a, self.b)
+            )
+            self._scale(p, w, self.header, sx, self.header, step, legend=redraw)
             self.paint_marks(p, sx, w, h)
             self._cursors(p, h, self.header)
         finally:
@@ -426,12 +434,15 @@ class Canvas(QAbstractScrollArea, PlotRows, MarkerRows):
         self.paint_marks(p, sx, w, h)
         self._cursors(p, h, header)
 
-    def _scale(self, p, w, h, sx, header, step=None):
-        p.fillRect(0, 0, w, header, QColor("#182230"))
-        p.setFont(font(12))
-        p.setPen(QColor("#9aadc4"))
-        p.drawText(15, 0, sx - 75, 27, Qt.AlignVCenter, tr("信号名"))
-        p.drawText(sx - 60, 0, 57, 27, Qt.AlignCenter, tr("值 @ A"))
+    def _scale(self, p, w, h, sx, header, step=None, *, legend=True):
+        if legend:
+            p.fillRect(0, 0, w, header, QColor("#182230"))
+            p.setFont(font(12))
+            p.setPen(QColor("#9aadc4"))
+            p.drawText(15, 0, sx - 75, 27, Qt.AlignVCenter, tr("信号名"))
+            p.drawText(sx - 60, 0, 57, 27, Qt.AlignCenter, tr("值 @ A"))
+        else:
+            p.fillRect(sx, 0, w - sx, header, QColor("#182230"))
         p.save()
         p.setClipRect(sx, 0, max(1, w - sx), h, Qt.IntersectClip)
         # The viewport cannot change during this paint. Avoid querying Qt for
@@ -1164,7 +1175,9 @@ class WaveView(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if hasattr(self, "_delta_width") and e.size().width() != e.oldSize().width():
-            self._arrange_tools()
+            low, high = getattr(self, "_tool_range", (0, 0))
+            if not low <= self.width() < high:
+                self._arrange_tools()
 
     def compact_tools(self):
         # Reserve the measured labels and essential buttons before offering optional controls.
@@ -1172,11 +1185,25 @@ class WaveView(QWidget):
         required = self.cursor.sizeHint().width() + 8
         if both:
             required += self.delta.sizeHint().width() + 28
-        room = self.width() - required - 192
+        width = self.width()
+        room = width - required - 192
+        low, high = 0, 1 << 30
+
+        # All choices remain identical until the first threshold in either
+        # direction. Derive both bounds from the actual text metrics.
+        def fits(threshold):
+            nonlocal low, high
+            if width < threshold:
+                high = min(high, threshold)
+                return False
+            low = max(low, threshold)
+            return True
+
+        fits(self._delta_width if both else 850)
 
         def allocate(cost):
             nonlocal room
-            if room < cost:
+            if not fits(width - room + cost):
                 return False
             room -= cost
             return True
@@ -1201,7 +1228,8 @@ class WaveView(QWidget):
         self.csv_button.setVisible(allocate(32))
         self.ext_button.setVisible(allocate(32))
         self.extra_sep.setVisible(not self.measure_button.isHidden())
-        self.title.setVisible(room > 110 and not both)
+        self.title.setVisible(fits(width - room + 111) and not both)
+        self._tool_range = low, high
 
     def choose(self):
         c = self.canvas

@@ -11,6 +11,101 @@ from pathlib import Path
 from .i18n import tr
 
 
+def _measure_startup(app, win, folder, demo):
+    """Explicit fresh-demo test only. Never installed in the regular event loop."""
+    import time
+
+    from PyQt5.QtCore import Qt, QTimer
+    from PyQt5.QtGui import QInputMethodEvent
+
+    from studio import VERSION
+    from studio.jobqueue import _times
+    from studio.storage import save_json
+
+    assert demo.resolve().is_relative_to(folder / "isolated")
+    web = win.groups[0].web
+    stamps = {}
+    timer = QTimer(win)
+    timer.setTimerType(Qt.PreciseTimer)
+    started = time.monotonic()
+    source = None
+    initial = "// 键入 🌊 "
+    marker = "// 输入检查 🌊\n"
+    report = dict(version=VERSION, frozen=bool(getattr(sys, "frozen", False)), stamps=stamps, ok=False)
+
+    def tick():
+        nonlocal source
+        if web.failed or time.monotonic() - started > 90:
+            app.exit(1)
+            return
+        if not win.isVisible() or not win.project or win.loading or not win.current():
+            return
+        stamps.setdefault("project", time.perf_counter_ns())
+        editor = win.current()
+        if source is None:
+            assert editor.path.resolve().is_relative_to(demo)
+            assert win._assistant is None
+            source = editor.toPlainText()
+            assert source and marker not in source and initial not in source
+            report["local"] = not web.live()
+            if report["local"]:
+                assert editor.isVisible() and editor.updatesEnabled() and not editor.isReadOnly()
+                assert not web.page or not web.page.isVisible()
+                editor.goto(1, 1)
+                event = QInputMethodEvent()
+                event.setCommitString(initial)
+                app.sendEvent(editor, event)
+                assert editor.toPlainText() == initial + source
+                stamps["first_edit"] = time.perf_counter_ns()
+        if not web.live() or web.dirty or not web.page.isVisible():
+            return
+        before = initial + source if report["local"] else source
+        if "editor" not in stamps:
+            assert editor.toPlainText() == before
+            stamps["editor"] = time.perf_counter_ns()
+            assert web.send("type", text=marker)
+        elif "input" not in stamps:
+            if marker in editor.toPlainText():
+                if report["local"]:
+                    assert editor.toPlainText() == initial + marker + source
+                stamps["input"] = time.perf_counter_ns()
+                stamps.setdefault("first_edit", stamps["input"])
+                report["cpu_at_input"] = _times()
+                assert web.send("shortcut", code="KeyZ", ctrl=True)
+        elif "undo" not in stamps:
+            if editor.toPlainText() == before:
+                stamps["undo"] = time.perf_counter_ns()
+                if report["local"]:
+                    assert web.send("shortcut", code="KeyZ", ctrl=True)
+        elif "restored" not in stamps:
+            if editor.toPlainText() == source:
+                stamps["restored"] = time.perf_counter_ns()
+                web.last_snapshot = None
+                assert web.send("inspect")
+        elif web.last_snapshot:
+            expected = web.last_snapshot
+            assert expected["text"] == editor.toPlainText() == source
+            assert not web.errors and expected["layout"] == expected["viewport"]
+            assert not editor.document().isModified()
+            report["ok"] = True
+            app.exit(0)
+
+    timer.timeout.connect(tick)
+    win.setAttribute(Qt.WA_ShowWithoutActivating)
+    win.show()
+    if win.isMinimized():
+        win.showNormal()
+    stamps["shown"] = time.perf_counter_ns()
+    timer.start(5)
+    app.exec_()
+    timer.stop()
+    for ed in win.all_editors():
+        ed.document().setModified(False)
+    win.close()
+    save_json(folder / "startup.json", report)
+    return 0 if report["ok"] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description="Verilog Studio")
     parser.add_argument("path", nargs="?", help="Folder, Verilog source, .f file list or XPR")
@@ -80,6 +175,12 @@ def main():
         help="Exercise the actual GUI and write a local test report",
     )
     parser.add_argument(
+        "--self-test-startup",
+        type=Path,
+        metavar="NEW_DIRECTORY",
+        help="Time showing, editing and undoing an isolated demo on Windows",
+    )
+    parser.add_argument(
         "--self-test-xsim",
         action="store_true",
         help="Also compare Icarus and the installed Vivado XSim on both demo benches",
@@ -140,6 +241,17 @@ def main():
     opts.lang = None  # Language is independent of the mutually exclusive command modes.
     if requested_lang:
         configure(requested_lang)
+    startup = opts.self_test_startup
+    if startup is not None:
+        opts.self_test_startup = None
+        if os.name != "nt" or not __debug__ or any(v != parser.get_default(k) for k, v in vars(opts).items()):
+            parser.error("--self-test-startup requires Windows and accepts only --lang")
+        startup = startup.resolve()
+        try:
+            startup.mkdir(parents=True, exist_ok=False)
+        except OSError:
+            parser.error("Choose a new directory for --self-test-startup")
+        os.environ["VERILOG_STUDIO_HOME"] = str(startup / "isolated")
     if opts.xsim_opt is not None or opts.xsim_mt is not None:
         if not opts.batch or opts.suite or opts.audit or opts.plan_xsim or opts.cdc or opts.timing:
             parser.error("--xsim-opt and --xsim-mt require a regular --batch job")
@@ -319,12 +431,12 @@ def main():
         or opts.xsim_relax
     ):
         parser.error("batch options require --batch OUTPUT")
-    out = opts.self_test.resolve() if opts.self_test else None
+    out = startup or (opts.self_test.resolve() if opts.self_test else None)
     if opts.self_test_xsim and not out:
         parser.error("--self-test-xsim requires --self-test OUTPUT")
     if opts.self_test_port is not None and (not out or not 1024 <= opts.self_test_port <= 65535):
         parser.error("--self-test-port requires --self-test OUTPUT and a local port between 1024 and 65535")
-    if out:
+    if out and not startup:
         out.mkdir(parents=True, exist_ok=True)
         os.environ["VERILOG_STUDIO_HOME"] = str(out / "private-profile")
     if opts.offscreen:
@@ -364,10 +476,6 @@ def main():
     from PyQt5.QtGui import QFontDatabase
     from PyQt5.QtWidgets import QApplication
 
-    from studio.ui.files import example_directory
-    from studio.ui.theme import initialize
-    from studio.ui.workbench import Studio
-
     QCoreApplication.setAttribute(Qt.AA_EnableHighDpiScaling)
     QCoreApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     if hasattr(QApplication, "setHighDpiScaleFactorRoundingPolicy"):
@@ -385,8 +493,13 @@ def main():
             "segoeui.ttf",
         ):
             QFontDatabase.addApplicationFont(str(Path(os.environ["SystemRoot"]) / "Fonts" / family))
+    from studio.ui.theme import initialize
+    from studio.ui.workbench import Studio
+
     initialize(app)
-    win = Studio(example_directory(True) if opts.demo or out else opts.path)
+    win = Studio(opts.path, fresh_demo=bool(opts.demo or out))
+    if startup:
+        return _measure_startup(app, win, startup, win.initial_location)
     if out:
         from studio.smoke import exercise
 

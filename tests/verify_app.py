@@ -22,6 +22,12 @@ def main():
     folder.mkdir(exist_ok=True, parents=True)
     if (folder / "private-profile").exists() or (folder / "verify.json").exists():
         raise ValueError("请选择新的验证目录，以免旧配置影响本次验证。")
+    runtime = ""
+    if args.exe:
+        sys.path.insert(0, str(root))
+        from tools.runtime_manifest import runtime_id
+
+        runtime = runtime_id(args.exe)
     digest = hashlib.sha256(args.exe.read_bytes()).hexdigest() if args.exe else ""
     exe = [str(args.exe.resolve())] if args.exe else [sys.executable, str(root / "run_studio.py")]
     if args.offscreen:
@@ -71,6 +77,8 @@ def main():
     if args.exe:
         assert digest == hashlib.sha256(args.exe.read_bytes()).hexdigest()
         report["exe_sha256"] = digest
+        assert runtime == runtime_id(args.exe)
+        report["runtime_sha256"] = runtime
         assert report.get("native")
         if not args.offscreen:
             assert report["editor"] == "Monaco"

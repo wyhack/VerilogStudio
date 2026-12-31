@@ -1,4 +1,4 @@
-# Verilog Studio 2.1.1
+# Verilog Studio 2.2.0
 
 面向 Windows 的中英双语 Verilog / SystemVerilog 桌面工作台。编辑器、工程树、仿真配置、波形和 AI 检查放在同一个窗口。首启会打开一份可编辑的脉冲计数器示例，离线即可运行。无需安装 VS Code、Python 或单独配置 Icarus。
 
@@ -11,7 +11,7 @@
 
 ## 最短上手路径
 
-1. 在本工作区双击 `dist/VerilogStudio/VerilogStudio.exe` 启动快速版，或双击 `dist/VerilogStudio.exe` 启动单文件版。查看右下角的编辑模式，显示 **Monaco** 即表示新版就绪。F1 可打开内置指南。使用员工压缩包时请先完整解压。
+1. 双击 `dist/VerilogStudio/VerilogStudio.exe`，保留旁边的 `_internal` 文件夹。员工包请先完整解压，再从目录内启动。右下角显示 **可编辑** 时即可输入。**Monaco** 加载完成后会接续当前文档，保留已输入的内容和光标。输入法组词期间会延后切换。F1 打开内置指南。
 2. 左下角选择顶层 `tb_pulse_counter` 和引擎 `Icarus`。按 F5 时保存当前打开的修改，然后编译和仿真。第一次显示的“示例参考”来自预先录制的 VCD，以本次运行的新日志为准。
 3. 在输出里找到 `TEST_PASS 8 checks`。打开波形，选择“波形 → 定位波形游标”，将 A 设为 `120 ns`。此时 `count=0`、`carry=1`。按 Ctrl+Alt+F，选中 `clk` 检查平均周期 10 ns 和频率 100 MHz。
 4. 在“文件 → 打开文件夹”载入工程，或选择“文件 → 导入 Vivado 工程”读取 .xpr。新设计可从“文件 → 新建工程”起步，自动创建 rtl、sim、constraints 和基本测试平台。拖入源文件、文件夹和 .xpr 也可打开。
@@ -280,7 +280,7 @@ XSim 的 VCD 可能只写到最后一次跳变。每次成功记录波形时，�
 以下 PowerShell 示例都在本手册所在目录执行。桌面版进程需等待退出，然后再读结果。测试工程和输出目录建议分别指定。
 
 ```powershell
-$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio.exe').Path
+$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio\VerilogStudio.exe').Path
 $arguments = '"examples\gray_variants" --batch "outputs\gray" --suite "examples\gray_variants\regression.json"'
 $job = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList $arguments -PassThru -Wait
 $job.ExitCode
@@ -293,7 +293,7 @@ Get-Content -Raw -Encoding UTF8 -LiteralPath $index.report | ConvertFrom-Json
 ### 只做静态体检
 
 ```powershell
-$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio.exe').Path
+$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio\VerilogStudio.exe').Path
 $argsForAudit = '"examples\pulse_counter" --audit "outputs\first audit" --top tb_pulse_counter'
 $job = Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList $argsForAudit -PassThru -Wait
 $job.ExitCode
@@ -307,7 +307,7 @@ Get-Content -Raw -Encoding UTF8 -LiteralPath 'outputs\first audit\audit.json' | 
 以下示例以本地程序和随附的示例目录为准。Windows 桌面程序可能没有标准输出，请等待进程退出并读取报告。
 
 ```powershell
-$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio.exe').Path
+$exe = (Resolve-Path -LiteralPath '.\dist\VerilogStudio\VerilogStudio.exe').Path
 $project = (Resolve-Path -LiteralPath '.\examples\pulse_counter').Path
 $output = Join-Path (Get-Location) 'outputs\my regression'
 $arguments = '"{0}" --batch "{1}" --all-tests --backend Icarus --timeout 120' -f $project, $output
@@ -354,7 +354,7 @@ Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $output 'summary.json') 
 
 ### 开发者构建
 
-员工只需解压 `dist/员工版/VerilogStudio-2.1.1-win64.zip`。请勿共享整个开发目录或整个 dist 目录，旧版存档可能包含源码。离线启动不需要激活、联网、密码或绑定机器。当前构建会将工作台自研 Python 模块编译为 x64 原生扩展，打包时核对清单与哈希。它增加还原实现的难度，仍可被分析。启动引导、第三方运行时、压缩后的前端资源、示例以及用户另存的设计文件均不在此保护范围。
+员工只需解压 `dist/员工版/VerilogStudio-2.2.0-win64.zip`。请勿共享整个开发目录或整个 dist 目录，旧版存档可能包含源码。离线启动不需要激活、联网、密码或绑定机器。当前构建会将工作台自研 Python 模块编译为 x64 原生扩展，打包时核对清单与哈希。它增加还原实现的难度，仍可被分析。启动引导、第三方运行时、压缩后的前端资源、示例以及用户另存的设计文件均不在此保护范围。
 
 本机开发使用 Windows x64、Python 3.12.10、Node.js 和 npm、Visual Studio 的 MSVC x64 工具和 Windows SDK。可使用已初始化的 x64 开发者终端，或由 vswhere 查找已安装的 C++ 工具。必要时将环境变量 `VS_VCVARS64` 指向 vcvars64.bat。将 iverilog.exe 加入 PATH 或将 `IVERILOG_ROOT` 指向带有 bin 和 lib/ivl 的安装目录。XSim 仅在相应测试需要。
 
@@ -370,11 +370,17 @@ python tools/native_build.py
 python run_studio.py --demo
 ```
 
-`.\build.ps1` 重新核验编辑器依赖，构建本地资源和原生模块，生成图标、单文件程序和快速启动目录版，并检查两种程序的打包内容。为避免覆盖正在使用的工作版本，可传 `-Destination outputs/candidate`。开发时调整 web 下的文件需要重新运行 `node web/build.mjs`，修改原生宿主或应用模块后重新构建；更换 EXE 后需要重新以新文件验收。
+`.\build.ps1` 默认只生成目录版。构建脚本核对编辑器依赖，生成本地资源、原生模块和图标，并检查程序和运行组件。传入 `-Destination outputs/candidate` 可在独立目录中生成候选版。修改 web 资源后请重新运行 `node web/build.mjs`。更改程序或组件后要对新构建重新验收。
+
+需要独立的单文件程序时，运行 `.\build.ps1 -SingleFile -Destination outputs/single`。单文件版启动时会先解包。对它单独执行验收时，请将命令中的程序改为对应的 EXE，并给打包和解压验证命令都加上 `--single-file`。
 
 ### 复核构建
 
-下列命令使用新的验收目录，假设待验证文件是 `dist/VerilogStudio.exe`。桌面用例会打开临时示例并自动关闭。本组验收只使用本地功能，不连接模型服务。请在可交互的 Windows 会话中进行桌面验证。命令行验证与桌面验证依次进行，启用 XSim 时等待 CPU 放行。仅在开发阶段可去掉 `--xsim` 做快速检查。制作完整员工包时需要两份包含 XSim 结果的报告及同一版本的其余记录。
+如果正在用电脑工作，可以先运行 `python tools/verify_background.py outputs/desktop-220 --full`。此命令为目录构建创建独立的 Windows 测试桌面，先验证子进程的桌面归属，再在示例中检查首次输入、撤销、四边四角、编辑区、嵌套拖动和中英文界面。省略 `--full` 可只检查打包程序的输入与八方向拖动。用 `--dist` 指定候选构建目录。成功时结果在输出目录的 `background.json` 中。每轮使用新目录，隔离失败会停止。后台桌面仍占用计算资源，不能据此推算物理显示器帧率。
+
+下方是分项复核及打包步骤。直接运行其中的图形测试命令会在当前桌面打开窗口。
+
+下列命令使用新的验收目录，假设待验证文件是 `dist/VerilogStudio/VerilogStudio.exe`。桌面用例会打开临时示例并自动关闭。本组验收只使用本地功能，不连接模型服务。请在可交互的 Windows 会话中进行桌面验证。命令行验证与桌面验证依次进行，启用 XSim 时等待 CPU 放行。仅在开发阶段可去掉 `--xsim` 做快速检查。制作完整员工包时需要两份包含 XSim 结果的报告及同一版本的其余记录。
 
 ```powershell
 $env:PYTHONUTF8 = '1'
@@ -384,21 +390,23 @@ python tools/verify_local.py outputs/acceptance/compiled.log --native
 python tools/verify_native.py outputs/acceptance/editor --editor
 python tools/verify_native.py outputs/acceptance/resize --resize
 python tools/verify_native.py outputs/acceptance/loop --resize-loop
-$exeDigest = (Get-FileHash -LiteralPath dist/VerilogStudio.exe -Algorithm SHA256).Hash
-python tools/verify_exe_resize.py outputs/acceptance/frozen dist/VerilogStudio.exe $exeDigest
-python -m tests.verify_app outputs/acceptance/gui --exe dist/VerilogStudio.exe --xsim --local-only
-python -m tests.verify_batch outputs/acceptance/cli --exe dist/VerilogStudio.exe --xsim --xsim-timeout 600
-python tools/package_release.py outputs/acceptance/gui outputs/acceptance/cli outputs/acceptance/source.log outputs/acceptance/compiled.log outputs/acceptance/editor/integrated.json --resize outputs/acceptance/resize/resize.json --resize-loop outputs/acceptance/loop/modal.json --exe-resize outputs/acceptance/frozen/exe_resize.json --directory
+$exeDigest = (Get-FileHash -LiteralPath dist/VerilogStudio/VerilogStudio.exe -Algorithm SHA256).Hash
+python tools/verify_exe_resize.py outputs/acceptance/frozen dist/VerilogStudio/VerilogStudio.exe $exeDigest
+python -m tests.verify_app outputs/acceptance/gui --exe dist/VerilogStudio/VerilogStudio.exe --xsim --local-only
+python -m tests.verify_batch outputs/acceptance/cli --exe dist/VerilogStudio/VerilogStudio.exe --xsim --xsim-timeout 600
+python tools/package_release.py outputs/acceptance/gui outputs/acceptance/cli outputs/acceptance/source.log outputs/acceptance/compiled.log outputs/acceptance/editor/integrated.json --resize outputs/acceptance/resize/resize.json --resize-loop outputs/acceptance/loop/modal.json --exe-resize outputs/acceptance/frozen/exe_resize.json
 python tools/verify_portable.py outputs/acceptance/portable --local-only
-python tools/verify_portable.py outputs/acceptance/fast --local-only --directory
+python tools/verify_exe_resize.py outputs/acceptance/typing dist/VerilogStudio/VerilogStudio.exe $exeDigest --typing
 ```
 
 `--resize` 是 Windows 桌面边框拖动回归。它只改变自身测试窗口，测量 304 次尺寸变化的主线程处理时延，覆盖单栏、分栏、密集波形、取消、恢复和隐藏后同步，记录到 `resize.json`。该计时不包含屏幕合成延迟，不能直接作为刷新率。若要复测高 DPI，可为单次测试进程指定 `QT_SCALE_FACTOR`，并换用新的输出目录。
 
-`--resize-loop` 在 Windows 窗口消息循环中检查单栏、双栏、密集波形的实际预览更新。另外会连续发送 73 次快速变更，检查 12 个折返点及松手时的最终尺寸，并在首次调整前和等待绘制时各模拟一次焦点变化。`verify_exe_resize.py` 另建独立示例并启动最终 EXE，按窗口标题和进程路径核实归属，改变测试窗口的尺寸并核对原生编辑区是否跟随。测试不移动系统鼠标。需要验证四边四角时，可另选空目录运行 `python tools/verify_exe_resize.py outputs/acceptance/edges125 dist/VerilogStudio.exe $exeDigest --all-edges --scale 1.25`。可用比例为 1、1.25、1.5 或 2。脚本按可用窗口尺寸分配步长，避免连续多步撞上最小高度。打包时可以同时传入这三份结果，工具会先比对原生模块清单、编辑资源和 EXE 指纹，防止混用不同候选版的记录。
+`--resize-loop` 在 Windows 窗口消息循环中检查单栏、双栏、密集波形的实际预览更新。另外会连续发送 73 次快速变更，检查 12 个折返点及松手时的最终尺寸，并在首次调整前和等待绘制时各模拟一次焦点变化。`verify_exe_resize.py` 另建独立示例并启动最终 EXE，按窗口标题和进程路径核实归属，改变测试窗口的尺寸并核对原生编辑区是否跟随。测试不移动系统鼠标。需要验证四边四角时，可另选空目录运行 `python tools/verify_exe_resize.py outputs/acceptance/edges125 dist/VerilogStudio/VerilogStudio.exe $exeDigest --all-edges --scale 1.25`。可用比例为 1、1.25、1.5 或 2。脚本按可用窗口尺寸分配步长，避免连续多步撞上最小高度。打包时可以同时传入这三份结果，工具会先比对原生模块清单、编辑资源和 EXE 指纹，防止混用不同候选版的记录。
 
 长期操作测试可在构建后运行 `python -m tests.verify_session outputs/session-zh --lang zh --rounds 200`。换用新的目录和 `--lang en` 可复测英文版。脚本只使用独立示例，反复打开标签、拆分编辑区、输入与撤销、拖动边框、切换视图并核对波形边沿。每十轮记录工作台主进程的内存和窗口资源，不含 WebView2 子进程。
 
-在独立目录生成候选版时，给 `package_release.py` 和 `verify_portable.py` 传入相同的 `--dist` 目录。目录必须位于项目下。这样可以先核对两份压缩包和内部截图，保留当前可用的程序。
+生成独立候选版时，给 `package_release.py` 和 `verify_portable.py` 传入相同的 `--dist` 项目子目录。请保留构建时生成的 `runtime-files.json`，桌面、批处理和缩放测试都会核对目录版运行组件。任何组件发生变化后旧测试记录都不能用于打包。
+
+用 `--startup` 只测到工程窗口和编辑区可见。用 `--typing` 在一份全新示例里记录首次输入、Monaco 接手、再次输入和撤销还原的时间。`first_edit` 表示首次输入已写入文档，`input` 表示 Monaco 输入已同步到文档。测试不使用日常工作目录，也不需要模型服务。两种测试的示例路径和打开方式不同，请分别比较同一测试的多轮结果。
 
 以上流程只验证本地功能。源码与编译后测试共用同一份清单，预设不包含第三方服务交互。工具生成的日志为 UTF-8。测试通过后，工具以显式清单生成员工包，回读校验文件内容，更新截图、快速开始、验证摘要及校验和。后续仅交付 `dist/员工版` 中本版本的压缩包。

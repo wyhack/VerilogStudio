@@ -29,19 +29,18 @@ from ..i18n import choose, english, tr
 from ..i18n import language as ui_language
 from ..project import FILELISTS
 from ..runner import Tools
-from ..storage import app_home, json_data, save_json
+from ..storage import app_home, json_data
 from .actions import WorkActions
-from .assistant import AiPane
 from .binding import BindingActions
 from .changes import ChangeActions
 from .common import action, setup_dialog
-from .files import FileActions, example_directory
+from .files import FileActions, example_directory, plan_example
 from .history import HistoryActions
 from .modes import SearchButton, ViewModes
 from .monaco import EditorEngine
 from .panels import Results
 from .panes import PaneActions
-from .resizing import WM_RESIZE_FRAME, WM_RESIZE_LAYOUT, WM_SIZE, LiveResize
+from .resizing import WM_NCMOUSEMOVE, WM_RESIZE_FRAME, WM_RESIZE_LAYOUT, WM_SIZE, LiveResize
 from .sidebar import Explorer, split
 from .suite import SuiteActions
 from .theme import (
@@ -76,7 +75,7 @@ class Studio(
     WorkActions,
     QMainWindow,
 ):
-    def __init__(self, location=None):
+    def __init__(self, location=None, *, fresh_demo=False):
         super().__init__()
         self.setWindowTitle("Verilog Studio")
         self.setWindowIcon(icon("logo", size=128))
@@ -149,36 +148,26 @@ class Studio(
         self.results.wave.jump.connect(self.wave_jump)
         self.results.wave.external.connect(self.open_external)
         self.results.folder.connect(self.locate)
-        self.ai = AiPane(
-            self.current,
-            self.log_context,
-            self.related_modules,
-            self.bench_context,
-            self.results.wave.ai_context,
-            self.proposal_context,
-            workspace=lambda: (self.project, self.all_editors(), self.index),
-        )
+        # Reserve the third splitter slot without constructing a hidden assistant.
+        self._assistant = None
+        self.assistant_slot = QWidget()
+        self.assistant_slot.setMinimumWidth(315)
+        self.workspace.addWidget(self.assistant_slot)
         self.results.wave.analyzeRange.connect(lambda: self.ai_action("wave"))
         self.results.wave.inspectStream.connect(self.show_handshake)
-        self.ai.locate.connect(self.jump)
-        self.ai.closed.connect(lambda: self.toggle_ai(False))
-        self.ai.status.connect(self.say)
-        self.ai.applied.connect(self.ai_applied)
-        self.ai.testReady.connect(self.review_bench)
-        self.workspace.addWidget(self.ai)
         self.workspace.setStretchFactor(0, 0)
         self.workspace.setStretchFactor(1, 1)
         self.workspace.setStretchFactor(2, 0)
         self.vertical.setStretchFactor(0, 1)
         self.vertical.setStretchFactor(1, 0)
-        self.ai.hide()
+        self.assistant_slot.hide()
         self.ai_width = max(325, min(640, self.state.get("ai_width", 375)))
         self.side_width = max(210, min(470, self.state.get("side_width", 265)))
         self.wave_height = max(170, min(650, self.state.get("panel_height", 297)))
         self.workspace.setSizes([self.side_width, 1000, self.ai_width])
         self.vertical.setSizes([560, self.wave_height])
         self.body.addWidget(self.make_status())
-        self.update_recovery()
+        self.check_history()
         self.make_menus()
         self.install_shortcuts()
         self.show_side(0)
@@ -193,9 +182,14 @@ class Studio(
             except (AttributeError, OSError):
                 pass
         initial = location or self.state.get("last")
-        if not initial or not Path(initial).exists():
-            initial = example_directory()
-        QTimer.singleShot(0, lambda: self.open_project(Path(initial)))
+        prepare = None
+        if fresh_demo or not initial or not Path(initial).exists():
+            initial, prepare = plan_example(fresh_demo)
+        self.initial_location = Path(initial)
+        self.initial_open = QTimer(self)
+        self.initial_open.setSingleShot(True)
+        self.initial_open.timeout.connect(lambda: self.open_project(self.initial_location, _prepare=prepare))
+        self.initial_open.start(0)
 
     def make_top(self):
         top = frame("top", 52)
@@ -305,14 +299,13 @@ class Studio(
         self.quick_badge = tool(
             "spark",
             tr("已允许本次会话直接请求。点击恢复逐次预览。"),
-            self.ai.clear_quick,
+            lambda: self.ai.clear_quick(),
             VIOLET,
             14,
             23,
             tr("快捷补全"),
         )
         self.quick_badge.hide()
-        self.ai.quickChanged.connect(self.quick_badge.setVisible)
         self.state_text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.position = label("", MUTED, 12)
         self.codec = label("", MUTED, 12)
@@ -541,14 +534,14 @@ class Studio(
         add(m, tr("显示 / 收起 AI 助手"), self.toggle_ai, "Ctrl+Alt+A", "spark")
         add(m, tr("补全光标处"), lambda: self.ai_action("complete"), "Alt+\\", "code")
         add(m, tr("快捷补全光标处…"), lambda: self.ai.quick_complete(self.project), "Ctrl+Alt+Space", "spark")
-        add(m, tr("恢复快捷补全预览"), self.ai.clear_quick)
+        add(m, tr("恢复快捷补全预览"), lambda: self.ai.clear_quick())
         add(m, tr("排查代码 Bug"), lambda: self.ai_action("debug"), "Ctrl+Alt+D", "bug")
         add(m, tr("分析仿真日志"), lambda: self.ai_action("debug", True), "Ctrl+Alt+L", "terminal")
         add(m, tr("分析波形区间…"), lambda: self.ai_action("wave"), "Ctrl+Alt+Y", "wave")
         add(m, tr("修复选区"), lambda: self.ai_action("fix"))
         add(m, tr("生成自检 Testbench…"), lambda: self.ai_action("bench"), "Ctrl+Alt+B", "batch")
         add(m, tr("解释代码"), lambda: self.ai_action("explain"))
-        add(m, tr("设置 API 与获取模型…"), self.ai.settings, glyph="settings")
+        add(m, tr("设置 API 与获取模型…"), lambda: self.ai.settings(), glyph="settings")
         m = self.menus.addMenu(tr("帮助"))
         add(m, tr("上手指南与快捷键"), self.help_page, "F1", "help")
         add(m, tr("打开示例工程"), lambda: self.open_project(example_directory()), block=True)
@@ -651,6 +644,8 @@ class Studio(
                         page.notify_messages()
                 return True, 0
             if hasattr(self, "live_resize"):
+                if code == WM_NCMOUSEMOVE:
+                    self.live_resize.border_hover(msg.wParam)
                 if code == WM_SIZE and self.live_resize.queue_size(msg.wParam, msg.lParam):
                     return True, 0
                 self.live_resize.message(code)
@@ -687,8 +682,8 @@ class Studio(
                 self.run_button.setText(tr("运行仿真  F5") if band[4] else "F5")
         if (
             hasattr(self, "workspace")
-            and hasattr(self, "ai")
-            and not self.ai.isHidden()
+            and hasattr(self, "assistant_slot")
+            and not self.assistant_slot.isHidden()
             and self.width() < 1370
         ):
             if self.side.isVisible():
@@ -708,7 +703,7 @@ class Studio(
         restore_width = self.side.isHidden()
         self.side.show()
         if restore_width:
-            self._size_workspace(self.side_width, self.ai.width() if self.ai.isVisible() else 0)
+            self._size_workspace(self.side_width, self.assistant_slot.width() if self.assistant_slot.isVisible() else 0)
         self.side.show_page(n)
         for i, (item, name) in enumerate(self.rail_buttons):
             item.setChecked(n == i)
@@ -738,9 +733,36 @@ class Studio(
             [side_width, max(420, available - side_width - assistant_width), assistant_width]
         )
 
+    @property
+    def ai(self):
+        if self._assistant is not None:
+            return self._assistant
+        from .assistant import AiPane
+
+        pane = AiPane(
+            self.current,
+            self.log_context,
+            self.related_modules,
+            self.bench_context,
+            self.results.wave.ai_context,
+            self.proposal_context,
+            workspace=lambda: (self.project, self.all_editors(), self.index),
+        )
+        pane.locate.connect(self.jump)
+        pane.closed.connect(lambda: self.toggle_ai(False))
+        pane.status.connect(self.say)
+        pane.applied.connect(self.ai_applied)
+        pane.testReady.connect(self.review_bench)
+        pane.quickChanged.connect(self.quick_badge.setVisible)
+        pane.hide()
+        placeholder = self.workspace.replaceWidget(2, pane)
+        self._assistant = self.assistant_slot = pane
+        placeholder.deleteLater()
+        return pane
+
     def toggle_ai(self, on=None):
         self.leave_focus()
-        on = self.ai.isHidden() if on is None else on
+        on = self.assistant_slot.isHidden() if on is None else on
         if on:
             if self.width() < 1370 and self.side.isVisible():
                 self.hidden_for_ai = True
@@ -749,9 +771,9 @@ class Studio(
             self.ai.show()
             self._size_workspace(width, self.ai_width)
         else:
-            if self.ai.isVisible():
-                self.ai_width = self.ai.width()
-            self.ai.hide()
+            if self.assistant_slot.isVisible():
+                self.ai_width = self.assistant_slot.width()
+            self.assistant_slot.hide()
             if self.hidden_for_ai:
                 self.hidden_for_ai = False
                 self.show_side(self.side.stack.currentIndex())
@@ -897,14 +919,15 @@ class Studio(
             self.pending_close = False
             e.ignore()
             return
-        if self.ai.client and self.ai.job:
+        if self._assistant is not None and self.ai.client and self.ai.job:
             self.ai.client.stop()
+        self.initial_open.stop()
         self.stop_web()
         self.discard_draft()
         self.history_pool.shutdown(wait=True)
         if self.history:
             self.history.close()
-            self.history = None
+            self._history = None
         if self.lock:
             self.lock.unlock()
         if self.loading:
@@ -927,10 +950,10 @@ class Studio(
             panel_height=self.results.height()
             if self.results.isVisible() and self.editor_area.isVisible()
             else self.wave_height,
-            ai_width=self.ai.width() if self.ai.isVisible() else self.ai_width,
+            ai_width=self.assistant_slot.width() if self.assistant_slot.isVisible() else self.ai_width,
         )
         try:
-            save_json(self.state_path, self.state)
+            self.save_session()
         except OSError:
             pass
         super().closeEvent(e)

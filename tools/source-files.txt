@@ -204,6 +204,7 @@ tests/test_segments.py
 tests/test_semantic.py
 tests/test_simulation.py
 tests/test_snapshot_diff.py
+tests/test_startup.py
 tests/test_substitutions.py
 tests/test_suite.py
 tests/test_timing.py
@@ -225,7 +226,9 @@ tools/export_source.py
 tools/native_build.py
 tools/package_release.py
 tools/prepare_editor.py
+tools/runtime_manifest.py
 tools/source-files.txt
+tools/verify_background.py
 tools/verify_exe_resize.py
 tools/verify_local.py
 tools/verify_native.py

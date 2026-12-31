@@ -446,6 +446,8 @@ MESSAGES = {
     "{0} 个光标": "{0} cursors",
     "编辑器预览抓取失败。": "Could not capture the editor preview.",
     "载入编辑器…": "Loading…",
+    "可编辑": "Editable",
+    "可直接输入。Monaco 就绪后会保留当前内容和光标。": "Type now. Monaco will keep your edits and cursor position when ready.",
     "经典编辑": "Classic",
     "切换到经典编辑器": "Switch to the classic editor",
     "切换到 Monaco": "Switch to Monaco",

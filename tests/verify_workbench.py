@@ -82,6 +82,8 @@ def run(out, lang, build=None):
     w.setAttribute(Qt.WA_ShowWithoutActivating)
     w.resize(1480, 936)
     w.show()
+    if w.isMinimized():
+        w.showNormal()
     en = lang == "en"
     try:
         left, right = [group.web for group in w.groups]

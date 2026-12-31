@@ -105,7 +105,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path, help="New directory for the validation")
     parser.add_argument("--dist", type=Path, default=ROOT / "dist", help="Release or staged release directory")
-    parser.add_argument("--directory", action="store_true", help="Check the fast-start archive and bundled runtime")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--directory", action="store_true", help="Use the collected directory build (default)")
+    mode.add_argument("--single-file", action="store_true", help="Use an independently tested one-file build")
     parser.add_argument("--local-only", action="store_true", help="Only local editor, project and simulator checks")
     args = parser.parse_args()
     if os.name != "nt" or not __debug__:
@@ -116,7 +118,8 @@ def main():
     sums = dict(
         line.split("  ", 1)[::-1] for line in (dist / "SHA256SUMS.txt").read_text("utf-8").splitlines()
     )
-    suffix = "-win64-fast.zip" if args.directory else "-win64.zip"
+    directory = not args.single_file
+    suffix = "-win64.zip" if directory else "-win64-single.zip"
     (filename,) = [key for key in sums if key.startswith("员工版/") and key.endswith(suffix)]
     package = (dist / filename).resolve()
     if not package.is_relative_to(dist / "员工版") or digest(package) != sums[filename]:
@@ -128,14 +131,18 @@ def main():
     cwd = installed / "VerilogStudio"
     exe = cwd / "VerilogStudio.exe"
     fingerprint = digest(exe)
-    exe_rel = "VerilogStudio/VerilogStudio.exe" if args.directory else "VerilogStudio.exe"
+    exe_rel = "VerilogStudio/VerilogStudio.exe" if directory else "VerilogStudio.exe"
     proof = read(cwd / "verification.json")
     assert fingerprint == sums[exe_rel] == digest(dist / exe_rel) == proof["exe_sha256"]
     for document in ("README.md", "README.en.md", "快速开始.md", "THIRD_PARTY.md", "LICENSE"):
         assert (cwd / document).stat().st_size > 100
-    if args.directory:
+    assert proof["layout"] == ("directory" if directory else "single")
+    if directory:
+        sys.path.insert(0, str(ROOT))
+        from tools.runtime_manifest import identity
+
         expected = {"_internal/" + name: sha for name, sha in files(cwd / "_internal").items()}
-        assert expected and expected == proof["runtime"]
+        assert expected and expected == proof["runtime"] and identity(expected) == proof["runtime_sha256"]
         assert expected == {"_internal/" + name: sha for name, sha in files(dist / "VerilogStudio/_internal").items()}
     env = environment(out)
     startup = subprocess.STARTUPINFO()
@@ -155,7 +162,8 @@ def main():
             raise RuntimeError((args, result.returncode, result.stderr[-1800:]))
 
     checks = dict(
-        layout="directory" if args.directory else "single",
+        layout="directory" if directory else "single",
+        runtime_sha256=proof["runtime_sha256"],
         exe_sha256=fingerprint,
         package_sha256=sums[filename],
         extracted_files=len(before),
@@ -185,7 +193,7 @@ def main():
     else:
         assert gui["platform"] == "windows" and len(seen) >= 30
     embedded = Path(gui["iverilog"])
-    install_base = cwd / "_internal" if args.directory else out / "tmp"
+    install_base = cwd / "_internal" if directory else out / "tmp"
     assert embedded.is_relative_to(install_base) and embedded.parts[-3:] == ("iverilog", "bin", "iverilog.exe")
     checks.update(
         editor=gui["editor"],
@@ -202,7 +210,7 @@ def main():
         raw = log.read_text("utf8")
         assert re.match(r"^(?:TEST_)?PASS(?:\s|$)", marker) and marker in raw.splitlines(), (marker, log)
         value = raw.lower().replace("/", "\\")
-        assert ("_internal\\" if args.directory else "_mei") in value
+        assert ("_internal\\" if directory else "_mei") in value
         assert "iverilog\\bin\\iverilog.exe" in value
         assert "iverilog\\bin\\vvp.exe" in value
 

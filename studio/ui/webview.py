@@ -66,6 +66,9 @@ def library():
     if hasattr(api, "vs_webview_scaled_bounds"):
         api.vs_webview_scaled_bounds.argtypes = [h, n, n, n, n, n, ct.c_double]
         api.vs_webview_scaled_bounds.restype = None
+    if hasattr(api, "vs_webview_blit"):
+        api.vs_webview_blit.argtypes = [h, n, n, h, n, n, h, n]
+        api.vs_webview_blit.restype = n
     return api
 
 
@@ -93,7 +96,6 @@ class Surface(QWidget):
         self.busy = False
         self.loading = 0
         self.notifications = 0
-        self.mounted = False
         self.bounds_pending = False
         self.reposition = QTimer(self)
         self.reposition.setSingleShot(True)

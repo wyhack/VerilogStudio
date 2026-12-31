@@ -7,6 +7,8 @@
 #include <ole2.h>
 #include <wrl.h>
 #include <WebView2.h>
+#include <algorithm>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <string>
@@ -79,7 +81,7 @@ struct View : std::enable_shared_from_this<View> {
     void resize() {
         if (!controller || closed || !IsWindow(window)) return;
         const int show = visible && bounds.right > bounds.left && bounds.bottom > bounds.top;
-        if (show && qt_scale > 0.0) {
+        if (qt_scale > 0.0 && bounds.right > bounds.left && bounds.bottom > bounds.top) {
             // Edge already tracks Windows monitor DPI and accessibility text
             // settings. Compensate only for additional application scaling.
             using DpiForWindow = UINT (WINAPI *)(HWND);
@@ -105,6 +107,8 @@ struct View : std::enable_shared_from_this<View> {
             positioned = true;
         }
     }
+
+    ~View() { close(); }
 
     void close() {
         if (closed) return;
@@ -335,6 +339,37 @@ VS_EXPORT int vs_webview_controls(void *ptr, unsigned *pixels, int width, int he
     if (dest) DeleteDC(dest);
     ReleaseDC(hwnd, source);
     return ok ? 1 : 0;
+}
+
+// Each command is a physical-pixel rectangle with a source offset, or a
+// solid RGB fill when op[6] is nonzero. Input and output are detached RGB32.
+VS_EXPORT int vs_webview_blit(unsigned *dst, int dw, int dh, const unsigned *src, int sw, int sh,
+                              const int *commands, int count) noexcept {
+    constexpr int maxdim = 65536;
+    auto size_ok = [](int x, int y) {
+        return x > 0 && y > 0 && x <= maxdim && y <= maxdim &&
+               static_cast<size_t>(x) * y <= 12 * 1024 * 1024;
+    };
+    if (!dst || !src || dst == src || !commands || !size_ok(dw, dh) ||
+        !size_ok(sw, sh) || count <= 0 || count > 16384) return 0;
+    for (int i = 0; i < count; ++i) {
+        const auto *op = commands + i * 7;
+        const int x = op[0], y = op[1], w = op[2], h = op[3], sx = op[4], sy = op[5];
+        for (int j = 0; j < 6; ++j) if (op[j] < -maxdim || op[j] > maxdim) return 0;
+        if (w <= 0 || h <= 0) continue;
+        const unsigned color = static_cast<unsigned>(op[6]);
+        const int l = color ? std::max(0, -x) : std::max({0, -x, -sx});
+        const int t = color ? std::max(0, -y) : std::max({0, -y, -sy});
+        const int r = color ? std::min(w, dw - x) : std::min({w, dw - x, sw - sx});
+        const int b = color ? std::min(h, dh - y) : std::min({h, dh - y, sh - sy});
+        if (l >= r || t >= b) continue;
+        for (int row = t; row < b; ++row) {
+            auto *line = dst + (y + row) * dw + (x + l);
+            if (color) std::fill_n(line, r-l, color | 0xff000000u);
+            else std::memcpy(line, src + (sy + row) * sw + (sx + l), (r-l) * sizeof(unsigned));
+        }
+    }
+    return 1;
 }
 
 // Only the Qt workbench's own client area. It keeps child clipping and the
